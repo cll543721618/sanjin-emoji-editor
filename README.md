@@ -3,6 +3,8 @@
 > **这是一个独立小工具**：已经从固件仓库里抽出来，不依赖任何工程 —— 双击 `打开编辑器.bat`（或 `index.html`）就能用。
 > 做好表情后点「🤖 复制给 AI 用」，把内容丢给 AI，让它按 `_meta` 落到固件的 `main/display/roboeyes_adapter.cc`。
 > `sync_project.py` / `build_preview.py` 是维护脚本，需要传固件仓库路径（例如 `python sync_project.py E:\music_dj_idf6`），粉丝用不到。
+>
+> 👉 **粉丝请直接看 [使用说明（给粉丝）.md](使用说明（给粉丝）.md)**：一步步教你调表情、导出、丢给豆包/DeepSeek 让 AI 帮你落进固件。
 
 
 在浏览器里预览固件真实的 128×64 OLED 表情，并把它调成你想要的样子，直接生成能编译进固件的 C++。
