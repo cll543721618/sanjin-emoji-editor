@@ -2455,6 +2455,17 @@ let halfW = Math.trunc(0.5 * w * sqrt(k));
 
 function drawEyes() {
 
+    // ★ 2026-11-29 maskBuiltinFx 打开时（编辑器里恒为 1），外观必须 100% 由参数表决定：
+    //   清掉 setMood 塞进来的表情标志。否则「难过」瞳孔缩到 7px、「惊讶」放大到 15px、
+    //   「爱慕」压扁、「尴尬」加汗滴、「思考」斜看… 全都会盖在你调的参数上 ——
+    //   "全部重置成原始眼球"之后 22 个表情还是各不相同，就是这个原因。
+    //   汗滴/泪滴/心形眼是用户自己开的叠加开关，不在此列。
+    if (maskBuiltinFx) {
+        tired = angry = happy = surprised = sleepy = evil = loving = 0;
+        laughing = funny = sad = crying = embarrassed = shocked = thinking = 0;
+        winking = cool = delicious = kissy = silly = confusedEmo = 0;
+    }
+
 
 
 
@@ -2805,6 +2816,12 @@ let eyeVCenterFix = idiv((eyeLheightDefault - eyeLheightCurrent), 2);
 
 
 
+        // ★ 2026-11-29 这一整块是「按表情改瞳孔大小/位置」（难过瞳孔缩小、思考斜看…），
+        //   原来不受 maskBuiltinFx 管，导致「全部重置成原始眼球」后点不同表情瞳孔
+        //   仍是 4px / 7px / 15px 各不相同 —— 参数表里明明都是同一个 10px。
+        //   maskBuiltinFx 的语义就是"外观 100% 由参数表决定"，这里一并纳管。
+        if (!maskBuiltinFx)
+        {
         if (tired)
         {
             eyePupilOffY_LNext = 3;
@@ -2920,6 +2937,7 @@ let eyeVCenterFix = idiv((eyeLheightDefault - eyeLheightCurrent), 2);
             eyePupilSizeModNext = 2;
             eyePupilOffX_LNext = 3;
             eyePupilOffX_RNext = -3;
+        }
         }
 
 

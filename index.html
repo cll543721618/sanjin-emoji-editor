@@ -471,7 +471,7 @@
   </div>
 </div>
 
-<script src="roboeyes_port.js?v=47"></script>
+<script src="roboeyes_port.js?v=49"></script>
 <script src="project_emotions.js?v=1"></script>
 <script>
 const R = RoboEyesPort;
@@ -1057,11 +1057,12 @@ MOODS.forEach((m, i) => {
     cfg.mood = m.val;
     moodLabel = m.label;
     R.setMood(m.val);
-    if (m.val === 11) R.setTear(true);          // 与固件 cry 分支一致
-    if (m.val === 8) R.animLaugh();
-    if (m.val === 20) R.animConfused();
     loadStyleToUI();          // 载入这个表情自己那套参数
     applyGeometry();
+    // ★ 2026-11-29 原来这里还强制 `if (m.val === 11) R.setTear(true)`、给大笑/困惑塞动画，
+    //   那是照固件的情绪分支抄的，会盖掉参数表：重置成原始眼球后「大哭」还是带泪、
+    //   「大笑」还在抽动。现在外观完全交给这个表情自己的参数（泪滴/汗滴是叠加开关，按表来）。
+    applyAnimFlags();
     [...moodsEl.children].forEach(c => c.classList.toggle('on', c === b));
     updateCode();
   });
