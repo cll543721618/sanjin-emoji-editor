@@ -1,0 +1,1953 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<title>OLED 128x64 表情预览 / 调参器</title>
+<style>
+  :root { --bg:#0b0d12; --panel:#151a23; --line:#26303f; --fg:#dbe4f0; --dim:#8a97a8; --acc:#4ecdc4; --warn:#ffb74d; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.5 "Microsoft YaHei",system-ui,sans-serif; }
+  header { padding:14px 18px; border-bottom:1px solid var(--line); display:flex; align-items:baseline; gap:14px; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0; }
+  header .sub { color:var(--dim); font-size:12px; }
+  .wrap { display:grid; grid-template-columns:minmax(360px,1fr) 380px; gap:16px; padding:16px; align-items:start; }
+  @media (max-width:1000px){ .wrap { grid-template-columns:1fr; } }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .card h2 { font-size:13px; margin:0 0 10px; color:var(--acc); letter-spacing:.5px; }
+  /* 屏幕 */
+  .screen-box { display:flex; flex-direction:column; align-items:center; gap:10px; }
+  canvas#screen { width:640px; height:320px; image-rendering:pixelated; background:#000;
+                  border:1px solid #2f3a4c; border-radius:6px; box-shadow:0 0 0 6px #0f141c, 0 8px 28px #0008; }
+  canvas#screen.grid { box-shadow:0 0 0 6px #0f141c, 0 8px 28px #0008; }
+  .gridwrap { position:relative; }
+  .gridwrap svg { position:absolute; inset:0; pointer-events:none; opacity:.22; display:none; }
+  .gridwrap.grid svg { display:block; }
+  .meta { color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  button { background:#202936; color:var(--fg); border:1px solid var(--line); border-radius:7px;
+           padding:6px 10px; cursor:pointer; font-size:13px; }
+  button:hover { border-color:var(--acc); color:#fff; }
+  button.on { background:var(--acc); color:#07202a; border-color:var(--acc); font-weight:700; }
+  .moods { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .moods button { text-align:left; font-size:12px; padding:6px 8px; }
+  .slider { display:grid; grid-template-columns:96px 1fr 52px; gap:8px; align-items:center; margin:5px 0; }
+  .slider label { font-size:12px; color:var(--dim); }
+  .slider input[type=range] { width:100%; accent-color:var(--acc); }
+  .slider .val { font-variant-numeric:tabular-nums; text-align:right; font-size:12px; color:var(--fg); }
+  pre { background:#0d1117; border:1px solid var(--line); border-radius:8px; padding:10px;
+        font:12px/1.55 Consolas,monospace; overflow:auto; max-height:260px; margin:0; white-space:pre; }
+  .hint { color:var(--dim); font-size:12px; margin:8px 0 0; }
+  .tag { display:inline-block; font-size:11px; color:#07202a; background:var(--warn); border-radius:4px; padding:1px 6px; }
+  .toggles { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .pos-grid { display:grid; grid-template-columns:repeat(3,32px); gap:4px; }
+  .pos-grid button { padding:4px 0; font-size:12px; }
+  .hide { display:none !important; }
+  .tabhidden { display:none !important; }
+  /* 遮罩页：左眼/右眼两组控件，同步时右眼整块变暗且不可点 */
+  .lid-disabled { opacity:.38; filter:grayscale(.7); pointer-events:none; }
+  .lid-head { display:flex; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap; }
+  .lid-head .badge { font-size:11px; border-radius:4px; padding:1px 6px; background:#26303d; color:#9fb0c3; }
+  .lid-head .badge.on { background:var(--warn); color:#07202a; }
+  .lid-sub { font-size:12px; color:#8ea3b8; margin:2px 0 6px; font-weight:600; }
+  /* 左列（画布+表情）在宽屏下固定，滚右侧参数时眼睛始终可见；
+     窄屏是单列布局，绝不能 sticky，否则会盖住右侧面板 */
+  @media (min-width:1001px) {
+    .wrap > div:first-child { position: sticky; top: 12px; align-self: start; }
+  }
+  .tabs { display:flex; gap:6px; margin-bottom:12px; flex-wrap:wrap; }
+  .tabs button { padding:6px 12px; font-size:12px; }
+  select { background:#202936; color:var(--fg); border:1px solid var(--line); border-radius:7px; padding:5px 8px; font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>OLED 128×64 表情预览 / 调参器</h1>
+  <span class="sub">直接跑固件里那份 <code>FluxGarage_RoboEyes.h</code>（机械转译，非重写）</span>
+  <span style="margin-left:auto; display:flex; gap:8px; align-items:center;">
+    <label for="renderer" style="color:var(--dim); font-size:12px;">渲染器</label>
+    <select id="renderer">
+      <option value="roboeyes">RoboEyes（固件现用）</option>
+      <option value="caiyu">caiyu-c3（参考移植）</option>
+    </select>
+  </span>
+</header>
+
+<div class="wrap">
+  <div>
+    <div class="card screen-box">
+      <div class="gridwrap" id="gridwrap">
+        <canvas id="screen" width="128" height="64"></canvas>
+        <svg id="grid" width="640" height="320"></svg>
+      </div>
+      <div class="meta" id="meta">—</div>
+      <div class="row">
+        <button id="btn-pause">⏸ 暂停</button>
+        <button id="btn-step">⏭ 单帧</button>
+        <button id="btn-grid">▦ 像素网格</button>
+        <button id="btn-png">⬇ 导出 PNG</button>
+        <button id="btn-reset">↺ 重新初始化</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px;">
+      <h2>表情（与固件 SetEmotion 对应）</h2>
+      <div class="moods" id="moods"></div>
+      <div class="row" style="margin-top:10px; flex-wrap:wrap;">
+        <button id="btn-save-mood">💾 保存这个表情</button>
+        <button id="btn-reset-mood">↺ 重置成「中性」那套</button>
+        <button id="btn-apply-all">📋 把当前这套应用到全部 22 个表情</button>
+        <button id="btn-sync-project">↻ 同步项目当前表情</button>
+        <button id="btn-export">⬇ 导出 JSON（备份）</button>
+        <button id="btn-import">⬆ 导入 JSON</button>
+        <button id="btn-ai">🤖 复制给 AI 用</button>
+        <button id="btn-novflick">✖ 全部关掉「垂直抖动」</button>
+        <input type="file" id="file-import" accept=".json" style="display:none;">
+        <span class="hint" id="apply-hint" style="margin:0;"></span>
+      </div>
+      <p class="hint"><b>首次打开会从当前固件表情表加载全部 22 套配置</b>；改动会自动存到浏览器本地。
+      固件表情表更新后点「↻ 同步项目当前表情」重新载入（会覆盖编辑器当前内容，重要成果请先导出 JSON）。<br>
+      点某个表情 → 下面的<strong>眼型 + 叠加状态全部变成这个表情专属的一套</strong>。
+      调完点「保存这个表情」，再点下一个，互不影响。右侧生成的代码会一次性包含所有调过的表情。</p>
+    </div>
+  </div>
+
+  <div>
+    <div class="tabs" id="tabs">
+      <button data-tab-btn="eye" class="on">👁 眼型</button>
+      <button data-tab-btn="pupil">⚫ 瞳孔</button>
+      <button data-tab-btn="lid">▭ 遮罩</button>
+        <button data-tab-btn="mouth">👄 嘴巴</button>
+      <button data-tab-btn="state">✨ 叠加状态</button>
+      <button data-tab-btn="code">📋 代码</button>
+    </div>
+    <div class="card rbonly" data-tab="eye pupil" style="border-color:#3d5a80;">
+      <h2>眼球怎么调 <span class="tag">左右眼同步 / 完全分开</span></h2>
+      <div class="lid-head">
+        <span class="badge" id="eye-mode-badge">当前：两只眼同步</span>
+      </div>
+      <div class="slider"><label>左右眼</label>
+        <button id="tg-eye-split" style="grid-column:2/4;">🔗 两只眼同步（右眼跟随左眼）</button>
+      </div>
+      <div class="slider" id="sync-mode-row"><label>跟随方式</label>
+        <button id="btn-sync-mirror" style="grid-column:2/4;">🪞 应用对称（右眼镜像左眼）</button>
+      </div>
+      <div class="slider" id="sync-mode-row2"><label></label>
+        <button id="btn-sync-copy" style="grid-column:2/4;">📋 应用复制（右眼 = 左眼）</button>
+      </div>
+      <div class="slider" id="eye-target-row" style="display:none;"><label>正在编辑</label>
+        <button id="tg-eye-target" style="grid-column:2/4;">👁 左眼</button>
+      </div>
+      <p class="hint" style="margin-top:6px;">
+        <b>🪞 应用对称</b>：把左眼整套参数复制给右眼，只把上/下斜率和水平偏移取反 ——
+        左眼斜率 +20，右眼就是 -20，这样两只眼才是"一对"（左眼往内斜、右眼也往内斜）。
+        瞳孔大小/宽高/形状/遮罩/移动路径都一起复制，不会出现"参数没同步、一大一小"。<br>
+        <b>📋 应用复制</b>：右眼就是左眼的平移拷贝，斜率方向也一模一样（斜边朝同一边）。<br>
+        <b>✂️ 分开</b>：宽度、高度、上下圆角、上下斜率、心形参数、瞳孔大小/形状/偏移<b>全部各调各的</b>，
+        右眼可以跟左眼完全不一样 —— 想只改右眼就点「正在编辑」切到右眼。<br>
+        遮罩在「▭ 遮罩」页有自己独立的一套左右开关。
+      </p>
+    </div>
+
+    <div class="card rbonly" data-tab="eye">
+      <h2>眼球参数（实时生效）</h2>
+      <div class="slider"><label>眼宽</label><input type="range" id="eyeW" min="8" max="60" step="1" value="36"><span class="val" id="eyeW-v">36</span></div>
+      <div class="slider"><label>眼高</label><input type="range" id="eyeH" min="8" max="60" step="1" value="36"><span class="val" id="eyeH-v">36</span></div>
+
+      <div class="slider"><label>本体形状</label>
+        <select id="eyeBase" style="grid-column:2/4;">
+          <option value="0">矩形（用下面圆角/斜率细化）</option>
+          <option value="1">椭圆</option>
+          <option value="2">正圆</option>
+          <option value="3">三角·尖朝上</option>
+          <option value="4">三角·尖朝下</option>
+          <option value="5">菱形</option>
+        </select>
+      </div>      <div class="slider"><label>圆角</label><input type="range" id="radius" min="0" max="30" step="1" value="8"><span class="val" id="radius-v">8</span></div>
+      <div class="slider"><label>双眼间距</label><input type="range" id="space" min="-20" max="30" step="1" value="10"><span class="val" id="space-v">10</span></div>
+      <div class="slider"><label>眼球上下移</label><input type="range" id="offY" min="-24" max="24" step="1" value="0"><span class="val" id="offY-v">0px</span></div>
+      <div class="slider"><label>眼球左右移</label><input type="range" id="offX" min="-40" max="40" step="1" value="0"><span class="val" id="offX-v">0px</span></div>
+      <div class="slider"><label>右眼上下移</label><input type="range" id="offYR" min="-24" max="24" step="1" value="0"><span class="val" id="offYR-v">0px</span></div>
+      <div class="slider"><label>右眼左右移</label><input type="range" id="offXR" min="-40" max="40" step="1" value="0"><span class="val" id="offXR-v">0px</span></div>
+      <div class="slider"><label>帧率 FPS</label><input type="range" id="fps" min="5" max="30" step="1" value="15"><span class="val" id="fps-v">15</span></div>
+      <div class="slider"><label>屏幕宽</label><input type="range" id="sw" min="64" max="128" step="8" value="128"><span class="val" id="sw-v">128</span></div>
+      <div class="slider"><label>屏幕高</label><input type="range" id="sh" min="32" max="64" step="32" value="64"><span class="val" id="sh-v">64</span></div>
+      <p class="hint">屏幕尺寸改了要点「↺ 重新初始化」；其它参数立刻生效（库内部有平滑过渡）。</p>
+    </div>
+
+    <div class="card rbonly" data-tab="pupil" style="margin-top:14px;">
+      <h2>瞳孔 <span class="tag">相对眼球，不会飘出眼外</span></h2>
+      <div class="slider"><label>瞳孔大小</label><input type="range" id="pupilSize" min="0" max="80" step="1" value="0"><span class="val" id="pupilSize-v">默认</span></div>
+      <div class="slider"><label>偏移 X</label><input type="range" id="pupilX" min="-50" max="50" step="1" value="0"><span class="val" id="pupilX-v">0%</span></div>
+      <div class="slider"><label>偏移 Y</label><input type="range" id="pupilY" min="-50" max="50" step="1" value="0"><span class="val" id="pupilY-v">0%</span></div>
+      <div class="slider"><label>瞳孔形状</label>
+        <select id="pShape" style="grid-column:2/4;">
+          <option value="0">圆角矩形（原库）</option>
+          <option value="1">椭圆</option>
+          <option value="2">方形</option>
+          <option value="3">三角 ▲（尖朝上）</option>
+          <option value="4">三角 ▼（尖朝下）</option>
+          <option value="5">扇形 ◗（上半圆）</option>
+          <option value="6">扇形 ◖（下半圆）</option>
+          <option value="7">心形 ♥</option>
+        </select>
+      </div>
+      <div class="slider"><label>瞳孔圆角</label><input type="range" id="pRadius" min="0" max="50" step="1" value="0"><span class="val" id="pRadius-v">默认</span></div>
+      <div class="slider"><label>瞳孔宽</label><input type="range" id="pW" min="0" max="90" step="1" value="0"><span class="val" id="pW-v">默认</span></div>
+      <div class="slider"><label>瞳孔高</label><input type="range" id="pH" min="0" max="90" step="1" value="0"><span class="val" id="pH-v">默认</span></div>
+      <div class="slider"><label>瞳孔跳动</label>
+        <button id="tg-ppulse" style="grid-column:2/4;">关闭</button>
+      </div>
+      <div class="slider"><label>跳动幅度</label><input type="range" id="pPulseAmp" min="0" max="70" step="1" value="25"><span class="val" id="pPulseAmp-v">25%</span></div>
+      <div class="slider"><label>跳动周期</label><input type="range" id="pPulsePeriod" min="300" max="3000" step="100" value="900"><span class="val" id="pPulsePeriod-v">900ms</span></div>
+      <div class="slider"><label>跳动方式</label>
+        <select id="pPulseMode" style="grid-column:2/4;">
+          <option value="0">宽高一起</option>
+          <option value="1">只变高</option>
+          <option value="2">只变宽</option>
+        </select>
+      </div>
+      <div class="slider"><label>瞳孔自动移动</label>
+        <button id="tg-pmove" style="grid-column:2/4;">关闭</button>
+      </div>
+      <div class="slider"><label>位置 A</label><button id="btn-path-a" class="tg" style="grid-column:2/4;">📌 用当前偏移设为 A</button></div>
+      <div class="slider"><label>位置 B</label><button id="btn-path-b" class="tg" style="grid-column:2/4;">📌 用当前偏移设为 B</button></div>
+      <div class="slider"><label>移动用时</label><input type="range" id="pTravel" min="80" max="3000" step="20" value="600"><span class="val" id="pTravel-v">600ms</span></div>
+      <div class="slider"><label>A 点停顿</label><input type="range" id="pHoldA" min="0" max="3000" step="50" value="600"><span class="val" id="pHoldA-v">600ms</span></div>
+      <div class="slider"><label>B 点停顿</label><input type="range" id="pHoldB" min="0" max="3000" step="50" value="600"><span class="val" id="pHoldB-v">600ms</span></div>
+      <div class="slider"><label>右眼移动</label><button id="tg-path-split" style="grid-column:2/4;">🔗 跟随左眼</button></div>
+      <div class="slider" id="path-r-travel-row"><label>右眼用时</label><input type="range" id="pPathRTravel" min="80" max="3000" step="20" value="600"><span class="val" id="pPathRTravel-v">600ms</span></div>
+      <div class="slider" id="path-r-holda-row"><label>右眼 A 停顿</label><input type="range" id="pPathRHoldA" min="0" max="3000" step="50" value="600"><span class="val" id="pPathRHoldA-v">600ms</span></div>
+      <div class="slider" id="path-r-holdb-row"><label>右眼 B 停顿</label><input type="range" id="pPathRHoldB" min="0" max="3000" step="50" value="600"><span class="val" id="pPathRHoldB-v">600ms</span></div>
+      <div class="slider"><label>右眼瞳孔</label><button id="btn-pupil-sync" class="tg" style="grid-column:2/4;">↺ 用左眼整套覆盖右眼</button></div>
+      <p class="hint">大小 = 眼睛短边百分比（「默认」= 原库 12px）；偏移 = 眼宽/眼高百分比，绘制时自动钳制，
+      瞳孔永远待在眼球里；眼球变小/变窄时瞳孔与偏移等比缩小。<br>
+      自动移动是「两个位置往返」：拖动偏移找到第一个位置后点「设为 A」，再拖到第二个位置点「设为 B」，
+      然后瞳孔就在这两点之间来回；到点可停顿（0 = 不停直接返回），移动用时决定走得快慢。
+      拖动偏移时会自动停下轨迹（开关显示「已暂停」），点一下开关即继续往返。
+      打开「右眼移动」后两只瞳孔各走各的：先切到「👈 左眼」设左眼两点，再切到「👉 右眼」设右眼两点，
+      用时和停顿也能分别调。两个位置都会按眼球轮廓约束 —— 空间不够时会先把瞳孔略微缩小（最多 25%），
+      仍放不下才把点位往眼眶里收，所以瞳孔不会跑出眼眶。<br>
+      点「🪞 应用对称 / 📋 应用复制」会退出左右分开模式，并把左眼的瞳孔、眼型、遮罩和移动路径整套同步给右眼
+      （对称只把上下斜率和水平偏移取反）；
+      正因为它是"退出分开"，<strong>左右分开时该按钮会隐藏</strong>，想让右眼回到左眼那套请用上面的「↺ 用左眼整套覆盖右眼」（不动分开状态，眼型/遮罩/瞳孔/移动路径一起复制）。
+      <strong>瞳孔跳动和眼球整体尺寸跳动是两个独立开关</strong>，各有各的幅度/周期，可以同时开。</p>
+    </div>
+
+    <div class="card rbonly" data-tab="eye" style="margin-top:14px;">
+      <h2>眼型 · 主体 <span class="tag">默认关闭</span></h2>
+      <div class="slider"><label>启用自定义</label>
+        <button id="tg-custom" style="grid-column:2/4;">关闭</button>
+      </div>
+      <div class="slider"><label>上圆角</label><input type="range" id="rTop" min="0" max="60" step="1" value="0"><span class="val" id="rTop-v">默认</span></div>
+      <div class="slider"><label>下圆角</label><input type="range" id="rBot" min="0" max="60" step="1" value="0"><span class="val" id="rBot-v">默认</span></div>
+      <div class="slider"><label>上斜率</label><input type="range" id="sTop" min="-40" max="40" step="1" value="0"><span class="val" id="sTop-v">0%</span></div>
+      <div class="slider"><label>下斜率</label><input type="range" id="sBot" min="-40" max="40" step="1" value="0"><span class="val" id="sBot-v">0%</span></div>
+      <div class="slider"><label>心形眼</label>
+        <button id="tg-heart" style="grid-column:2/4;">关闭</button>
+      </div>
+      <div class="slider"><label>瓣半径</label><input type="range" id="heartLobe" min="5" max="50" step="1" value="25"><span class="val" id="heartLobe-v">25%</span></div>
+      <div class="slider"><label>瓣间距</label><input type="range" id="heartGap" min="0" max="50" step="1" value="20"><span class="val" id="heartGap-v">25%</span></div>
+      <div class="slider"><label>瓣高度</label><input type="range" id="heartLobeY" min="0" max="60" step="1" value="25"><span class="val" id="heartLobeY-v">25%</span></div>
+      <div class="slider"><label>尖长度</label><input type="range" id="heartTip" min="10" max="70" step="1" value="50"><span class="val" id="heartTip-v">50%</span></div>
+      <p class="hint">圆角 = 眼宽百分比，纵向按眼高同比例缩放 → 真正的<strong>椭圆弧</strong>
+      （宽扁眼得到浅弧，方眼得到正圆弧）。上/下可不同，斜率会把整条边线倾斜而不削掉圆角。
+      关闭时完全走原库形状。<br>
+      心形眼 = 眼球主体直接画成心（两瓣椭圆 + 三角尖）。<strong>三角底边会自动等于两瓣外缘</strong>，
+      所以怎么调都不会出现台阶。<strong>瞳孔大小滑杆为 0 时心是实心的</strong>，调大就会挖出瞳孔洞。</p>
+    </div>
+
+    <div class="card rbonly" data-tab="lid" style="margin-top:14px; border-color:#3d5a80;">
+      <h2>遮罩怎么调 <span class="tag">两只眼同步 / 分开</span></h2>
+      <div class="lid-head">
+        <span class="badge" id="lid-mode-badge">当前：两只眼同步</span>
+      </div>
+      <div class="slider"><label>调节方式</label>
+        <button id="tg-lid-split" style="grid-column:2/4;">🔗 两只眼同步（右眼跟随左眼）</button>
+      </div>
+      <p class="hint" style="margin-top:6px;">
+        <b>同步</b>：只有一组参数，两只眼完全一样。<br>
+        <b>分开</b>：左眼用「左眼遮罩」，右眼用「右眼遮罩」，互不影响 —— 可以做"一只眼半闭、另一只全开"这种不对称表情。<br>
+        形状 / 宽 / 高 / 左右移 / 上下移 全部可调，选任意形状后该表情<b>自带的那层遮罩就不再绘制</b>，完全由这里接管。
+      </p>
+    </div>
+
+    <div class="card rbonly" data-tab="lid" style="margin-top:14px;">
+      <h2>左眼遮罩 <span class="tag">上下分开调</span></h2>
+      <h3 class="lid-sub">上遮罩</h3>
+      <div class="slider"><label>形状</label>
+        <select id="lidTop" style="grid-column:2/4;">
+          <option value="255">按表情自带（默认）</option>
+          <option value="0">屏蔽自带，且不加</option>
+          <option value="1">三角（尖朝下）</option>
+          <option value="2">矩形</option>
+          <option value="3">椭圆</option>
+          <option value="4">三角（尖朝左）</option>
+          <option value="5">三角（尖朝右）</option>
+          <option value="6">直角三角 ◤（直角左上）</option>
+          <option value="7">直角三角 ◥（直角右上）</option>
+          <option value="8">直角三角 ◣（直角左下）</option>
+          <option value="9">直角三角 ◢（直角右下）</option>
+        </select>
+      </div>
+      <div class="slider"><label>宽</label><input type="range" id="lidTopW" min="0" max="250" step="1" value="100"><span class="val" id="lidTopW-v">100%</span></div>
+      <div class="slider"><label>高</label><input type="range" id="lidTopH" min="0" max="250" step="1" value="20"><span class="val" id="lidTopH-v">20%</span></div>
+      <div class="slider"><label>左右移</label><input type="range" id="lidTopX" min="-150" max="150" step="1" value="0"><span class="val" id="lidTopX-v">0%</span></div>
+      <div class="slider"><label>上下移</label><input type="range" id="lidTopY" min="-150" max="150" step="1" value="-40"><span class="val" id="lidTopY-v">-40%</span></div>
+      <div class="slider"><label>圆角</label><input type="range" id="lidTopRad" min="0" max="100" step="5" value="0"><span class="val" id="lidTopRad-v">0%</span></div>
+      <h3 class="lid-sub" style="margin-top:12px;">下遮罩</h3>
+      <div class="slider"><label>形状</label>
+        <select id="lidBot" style="grid-column:2/4;">
+          <option value="255">按表情自带（默认）</option>
+          <option value="0">屏蔽自带，且不加</option>
+          <option value="1">三角（尖朝上）</option>
+          <option value="2">矩形</option>
+          <option value="3">椭圆</option>
+          <option value="4">三角（尖朝左）</option>
+          <option value="5">三角（尖朝右）</option>
+          <option value="6">直角三角 ◤（直角左上）</option>
+          <option value="7">直角三角 ◥（直角右上）</option>
+          <option value="8">直角三角 ◣（直角左下）</option>
+          <option value="9">直角三角 ◢（直角右下）</option>
+        </select>
+      </div>
+      <div class="slider"><label>宽</label><input type="range" id="lidBotW" min="0" max="250" step="1" value="100"><span class="val" id="lidBotW-v">100%</span></div>
+      <div class="slider"><label>高</label><input type="range" id="lidBotH" min="0" max="250" step="1" value="20"><span class="val" id="lidBotH-v">20%</span></div>
+      <div class="slider"><label>左右移</label><input type="range" id="lidBotX" min="-150" max="150" step="1" value="0"><span class="val" id="lidBotX-v">0%</span></div>
+      <div class="slider"><label>上下移</label><input type="range" id="lidBotY" min="-150" max="150" step="1" value="40"><span class="val" id="lidBotY-v">40%</span></div>
+      <div class="slider"><label>圆角</label><input type="range" id="lidBotRad" min="0" max="100" step="5" value="0"><span class="val" id="lidBotRad-v">0%</span></div>
+      <p class="hint" style="margin-top:6px;">宽/高按眼睛尺寸的百分比；左右移/上下移 = 遮罩中心相对眼睛中心的偏移
+      （±50 约等于半个眼宽/眼高）。<b>圆角</b>按遮罩短边算：矩形变成圆角矩形，三角三个角也变圆
+      （100% ≈ 胶囊 / 圆头三角）；椭圆本来无角，这个参数不参与。</p>
+    </div>
+
+    <div class="card rbonly" data-tab="lid" style="margin-top:14px;" id="lid-right-card">
+      <h2>右眼遮罩 <span class="tag">仅"分开"模式生效</span></h2>
+      <h3 class="lid-sub">上遮罩</h3>
+      <div class="slider"><label>形状</label>
+        <select id="lidTopR" style="grid-column:2/4;">
+          <option value="255">按表情自带</option>
+          <option value="0">屏蔽自带，且不加</option>
+          <option value="1">三角（尖朝下）</option>
+          <option value="2">矩形</option>
+          <option value="3">椭圆</option>
+          <option value="4">三角（尖朝左）</option>
+          <option value="5">三角（尖朝右）</option>
+          <option value="6">直角三角 ◤（直角左上）</option>
+          <option value="7">直角三角 ◥（直角右上）</option>
+          <option value="8">直角三角 ◣（直角左下）</option>
+          <option value="9">直角三角 ◢（直角右下）</option>
+        </select>
+      </div>
+      <div class="slider"><label>宽</label><input type="range" id="lidTopWR" min="0" max="250" step="1" value="100"><span class="val" id="lidTopWR-v">100%</span></div>
+      <div class="slider"><label>高</label><input type="range" id="lidTopHR" min="0" max="250" step="1" value="20"><span class="val" id="lidTopHR-v">20%</span></div>
+      <div class="slider"><label>左右移</label><input type="range" id="lidTopXR" min="-150" max="150" step="1" value="0"><span class="val" id="lidTopXR-v">0%</span></div>
+      <div class="slider"><label>上下移</label><input type="range" id="lidTopYR" min="-150" max="150" step="1" value="-40"><span class="val" id="lidTopYR-v">-40%</span></div>
+      <div class="slider"><label>圆角</label><input type="range" id="lidTopRadR" min="0" max="100" step="5" value="0"><span class="val" id="lidTopRadR-v">0%</span></div>
+      <h3 class="lid-sub" style="margin-top:12px;">下遮罩</h3>
+      <div class="slider"><label>形状</label>
+        <select id="lidBotR" style="grid-column:2/4;">
+          <option value="255">按表情自带</option>
+          <option value="0">屏蔽自带，且不加</option>
+          <option value="1">三角（尖朝上）</option>
+          <option value="2">矩形</option>
+          <option value="3">椭圆</option>
+          <option value="4">三角（尖朝左）</option>
+          <option value="5">三角（尖朝右）</option>
+          <option value="6">直角三角 ◤（直角左上）</option>
+          <option value="7">直角三角 ◥（直角右上）</option>
+          <option value="8">直角三角 ◣（直角左下）</option>
+          <option value="9">直角三角 ◢（直角右下）</option>
+        </select>
+      </div>
+      <div class="slider"><label>宽</label><input type="range" id="lidBotWR" min="0" max="250" step="1" value="100"><span class="val" id="lidBotWR-v">100%</span></div>
+      <div class="slider"><label>高</label><input type="range" id="lidBotHR" min="0" max="250" step="1" value="20"><span class="val" id="lidBotHR-v">20%</span></div>
+      <div class="slider"><label>左右移</label><input type="range" id="lidBotXR" min="-150" max="150" step="1" value="0"><span class="val" id="lidBotXR-v">0%</span></div>
+      <div class="slider"><label>上下移</label><input type="range" id="lidBotYR" min="-150" max="150" step="1" value="40"><span class="val" id="lidBotYR-v">40%</span></div>
+      <div class="slider"><label>圆角</label><input type="range" id="lidBotRadR" min="0" max="100" step="5" value="0"><span class="val" id="lidBotRadR-v">0%</span></div>
+      <p class="hint" style="margin-top:6px;">这组参数只在上面选了「分开」时生效；同步时右眼直接用左眼那组。</p>
+    </div>
+
+    <div class="card rbonly" data-tab="state" style="margin-top:14px;">
+      <h2>动画开关</h2>
+      <div class="toggles">
+        <button id="tg-blink" class="on">自动眨眼</button>
+        <button id="tg-idle" class="on">空闲漂移</button>
+        <button id="tg-curious">好奇</button>
+        <button id="tg-cyclops">独眼</button>
+        <button id="tg-sweat">汗滴</button>
+        <button id="tg-tear">泪滴</button>
+        <button id="tg-hflicker">水平抖动</button>
+        <button id="tg-vflicker">垂直抖动</button>
+        <button id="tg-sleepz" class="on">睡觉 Z</button>
+        <button id="tg-lovedeco">爱慕小心心</button>
+        <button id="tg-pulse">尺寸跳动</button>
+      </div>
+      <div class="slider" style="margin-top:10px;"><label>跳动幅度</label><input type="range" id="pulseAmp" min="0" max="60" step="1" value="20"><span class="val" id="pulseAmp-v">20%</span></div>
+      <div class="slider"><label>跳动周期</label><input type="range" id="pulsePeriod" min="300" max="3000" step="100" value="1200"><span class="val" id="pulsePeriod-v">1200ms</span></div>
+      <div class="slider"><label>跳动方式</label>
+        <select id="pulseMode" style="grid-column:2/4;">
+          <option value="0">宽高一起（跳动感）</option>
+          <option value="1">只变高（睁大/眯小）</option>
+          <option value="2">只变宽</option>
+        </select>
+      </div>
+      <p class="hint">尺寸跳动 = 整只眼忽大忽小（不是眨眼），以眼睛中心为基准，可以叠加在任何表情上，
+      和好奇/汗滴/泪滴一样是独立状态。</p>
+      <div class="slider" style="margin-top:10px;"><label>独眼放大</label><input type="range" id="cyclopsScale" min="100" max="250" step="5" value="140"><span class="val" id="cyclopsScale-v">140%</span></div>
+      <div class="slider"><label>独眼左右移</label><input type="range" id="cyclopsOffX" min="-20" max="20" step="1" value="0"><span class="val" id="cyclopsOffX-v">0px</span></div>
+      <div class="slider"><label>独眼上下移</label><input type="range" id="cyclopsOffY" min="-20" max="20" step="1" value="0"><span class="val" id="cyclopsOffY-v">0px</span></div>
+      <p class="hint" style="margin-top:4px;">独眼模式下只剩一只眼，默认会放大到 140% 并居中；
+      如果某个表情在独眼时边缘还有残留，用左右/上下移把它挪开一点就能盖住。</p>
+      <div class="slider" style="margin-top:10px;"><label>眨眼间隔 s</label><input type="range" id="blinkI" min="1" max="10" step="1" value="3"><span class="val" id="blinkI-v">3</span></div>
+      <div class="slider"><label>眨眼随机 ±s</label><input type="range" id="blinkV" min="0" max="8" step="1" value="4"><span class="val" id="blinkV-v">4</span></div>
+      <div class="slider"><label>漂移间隔 s</label><input type="range" id="idleI" min="1" max="10" step="1" value="1"><span class="val" id="idleI-v">1</span></div>
+      <div class="slider"><label>漂移随机 ±s</label><input type="range" id="idleV" min="0" max="10" step="1" value="3"><span class="val" id="idleV-v">3</span></div>
+      <div class="slider"><label>水平幅度</label><input type="range" id="hAmp" min="1" max="20" step="1" value="20"><span class="val" id="hAmp-v">20</span></div>
+      <div class="slider"><label>垂直幅度</label><input type="range" id="vAmp" min="1" max="20" step="1" value="5"><span class="val" id="vAmp-v">5</span></div>
+      <div style="margin-top:10px;">
+        <div class="hint" style="margin-bottom:6px;">定点看（关闭漂移时用）</div>
+        <div class="pos-grid" id="posgrid"></div>
+      </div>
+    </div>
+
+    <div class="card caiyuonly hide" style="margin-top:14px;">
+      <h2>caiyu-c3 参考实现 <span class="tag">MIT</span></h2>
+      <p class="hint" style="margin-top:0;">这套是从 <code>Zohlz/xiaozhi-esp32-caiyudog</code> 的
+      <code>caiyu_eye_face.cc</code> 逐行移植过来的<b>对照渲染器</b>：眼型用<b>中点椭圆四角</b>
+      拼成，上/下圆角半径本来就分开，斜率是 ±0.3 这类小数比例。</p>
+      <ul class="hint" style="padding-left:18px;">
+        <li>有：形状过渡 500ms、看向 200ms、随机眨眼 3.5s、随机看向 4s、睡眠呼吸 + 3 个 Z</li>
+        <li>没有：汗滴 / 泪滴 / 好奇 / 独眼 / 水平垂直抖动</li>
+        <li>表情按钮照 caiyu 自己的 <code>ExpressionFromEmotion()</code> 映射</li>
+      </ul>
+      <p class="hint">它的参数<b>还不能</b>生成固件代码——先看形状，觉得好我再往固件里落。</p>
+      <div class="hint" id="caiyu-meta" style="margin-top:8px;"></div>
+    </div>
+
+    <div class="card rbonly" data-tab="mouth" style="margin-top:14px; border-color:#7b61ff;">
+      <h2>👄 嘴巴 <span class="tag">说话 / 唱歌 / 吃东西</span></h2>
+      <div class="slider"><label>形状</label>
+        <select id="mShape" style="grid-column:2/4;">
+          <option value="0">关闭</option>
+          <option value="1">矩形（可圆角）</option>
+          <option value="2">椭圆</option>
+          <option value="3">上半圆（弧朝上，底边平）</option>
+          <option value="4">下半圆（弧朝下，顶边平）</option>
+          <option value="5">三角·尖朝上</option>
+          <option value="6">三角·尖朝下</option>
+          <option value="7">正圆</option>
+        </select>
+      </div>
+      <div class="slider"><label>宽</label><input type="range" id="mW" min="4" max="120" step="1" value="34"><span class="val" id="mW-v">34px</span></div>
+      <div class="slider"><label>高</label><input type="range" id="mH" min="2" max="40" step="1" value="14"><span class="val" id="mH-v">14px</span></div>
+      <div class="slider"><label>左右移</label><input type="range" id="mX" min="-64" max="64" step="1" value="0"><span class="val" id="mX-v">0px</span></div>
+      <div class="slider"><label>上下移</label><input type="range" id="mY" min="-32" max="32" step="1" value="17"><span class="val" id="mY-v">17px</span></div>
+      <div class="slider"><label>圆角</label><input type="range" id="mRad" min="0" max="100" step="5" value="0"><span class="val" id="mRad-v">0%</span></div>
+      <div class="slider"><label>嘴巴跳动</label><button id="tg-mPulse" class="tg">关闭</button></div>
+      <div class="slider"><label>跳动幅度</label><input type="range" id="mPulseAmp" min="0" max="100" step="5" value="25"><span class="val" id="mPulseAmp-v">25%</span></div>
+      <div class="slider"><label>跳动周期</label><input type="range" id="mPulsePeriod" min="120" max="1500" step="10" value="300"><span class="val" id="mPulsePeriod-v">300ms</span></div>
+      <div class="slider"><label>跳动方式</label>
+        <select id="mPulseMode" style="grid-column:2/4;">
+          <option value="0">宽高一起（嘴一张一合）</option>
+          <option value="1">只变高（上下开合）</option>
+          <option value="2">只变宽（左右张合）</option>
+        </select>
+      </div>
+      <h3 class="lid-sub" style="margin-top:12px;">挖空（空心嘴 / 圆环）</h3>
+      <div class="slider"><label>挖孔形状</label>
+        <select id="mHole" style="grid-column:2/4;">
+          <option value="0">不挖（实心嘴）</option>
+          <option value="1">矩形（可圆角）</option>
+          <option value="2">椭圆（套椭圆 = 圆环）</option>
+          <option value="3">上半圆</option>
+          <option value="4">下半圆</option>
+          <option value="5">三角·尖朝上</option>
+          <option value="6">三角·尖朝下</option>
+          <option value="7">正圆</option>
+        </select>
+      </div>
+      <div class="slider"><label>挖孔宽</label><input type="range" id="mHoleW" min="0" max="120" step="1" value="0"><span class="val" id="mHoleW-v">0px</span></div>
+      <div class="slider"><label>挖孔高</label><input type="range" id="mHoleH" min="0" max="40" step="1" value="0"><span class="val" id="mHoleH-v">0px</span></div>
+      <div class="slider"><label>挖孔左右移</label><input type="range" id="mHoleX" min="-60" max="60" step="1" value="0"><span class="val" id="mHoleX-v">0px</span></div>
+      <div class="slider"><label>挖孔上下移</label><input type="range" id="mHoleY" min="-30" max="30" step="1" value="0"><span class="val" id="mHoleY-v">0px</span></div>
+      <div class="slider"><label>挖孔圆角</label><input type="range" id="mHoleRad" min="0" max="100" step="5" value="0"><span class="val" id="mHoleRad-v">0%</span></div>
+      <p class="hint" style="margin-top:6px;">嘴的位置是相对<b>屏幕中心</b>的像素偏移，所以眼球位置怎么调都不用重新对嘴。
+      「嘴巴跳动」让嘴一张一合，说话时就有口型了。做「说话」表情时建议把眼球往上移几像素、关掉空间漂移。</p>
+    </div>
+
+    <div class="card rbonly" data-tab="code" style="margin-top:14px;">
+      <h2>生成的 C++ <span class="tag">可直接粘</span></h2>
+      <pre id="code"></pre>
+      <div class="row" style="margin-top:8px;">
+        <button id="btn-copy">📋 复制</button>
+        <span class="hint" id="copyhint" style="margin:0;"></span>
+      </div>
+      <p class="hint">第 1 段全局参数粘到 <code>RoboEyesAdapter::Begin()</code>（<code>eyes_ptr</code> 创建之后）；
+      后面的表格段替换 <code>roboeyes_adapter.cc</code> 中同名的 <code>kEyeStyles</code>、
+      <code>kMoodStates</code>、<code>kMoodOffsets</code>、<code>kMoodEyeBases</code> 和 <code>kMoodMouths</code>。</p>
+    </div>
+  </div>
+</div>
+
+<script src="roboeyes_port.js?v=46"></script>
+<script src="caiyu_port.js?v=1"></script>
+<script src="project_emotions.js?v=1"></script>
+<script>
+const R = RoboEyesPort;
+const CY = window.CaiyuEyes;
+
+// 表情表：← 固件 SetEmotion() 认的字符串；value 是 RoboEyes 的 mood 常量
+const MOODS = [
+  { label:'中性 😶',  val:0,  name:'neutral / default' },
+  { label:'开心 🙂',  val:3,  name:'happy' },
+  { label:'大笑 😆',  val:8,  name:'laughing (动画)' },
+  { label:'搞笑 😂',  val:9,  name:'funny' },
+  { label:'难过 😔',  val:10, name:'sad' },
+  { label:'大哭 😭',  val:11, name:'cry (带泪滴)' },
+  { label:'生气 😠',  val:2,  name:'angry' },
+  { label:'爱慕 😍',  val:7,  name:'loving' },
+  { label:'尴尬 😅',  val:12, name:'embarrassed' },
+  { label:'惊讶 😲',  val:4,  name:'surprised' },
+  { label:'震惊 😱',  val:13, name:'shocked' },
+  { label:'思考 🤔',  val:14, name:'thinking' },
+  { label:'眨眼 😉',  val:15, name:'wink' },
+  { label:'耍酷 😎',  val:16, name:'cool' },
+  { label:'馋嘴 😋',  val:17, name:'delicious' },
+  { label:'飞吻 😘',  val:18, name:'kissy' },
+  { label:'搞怪 🤪',  val:19, name:'silly' },
+  { label:'困惑 😕',  val:20, name:'confused (动画)' },
+  { label:'疲惫 😪',  val:1,  name:'tired' },
+  { label:'困倦 😴',  val:5,  name:'sleepy' },
+  { label:'坏笑 😏',  val:6,  name:'evil' },
+  { label:'说话 💬',  val:21, name:'speaking（带嘴巴，可跳动）' },
+];
+
+const POS = [
+  ['NW',8],['N',1],['NE',2],
+  ['W',7],['·',0],['E',3],
+  ['SW',6],['S',5],['SE',4],
+];
+
+// mood 常量 → caiyu 表情名（照抄 caiyu 的 ExpressionFromEmotion）
+const MOOD_TO_CAIYU = {
+  0:'normal',   1:'relaxed', 2:'angry',     3:'happy',    4:'surprised',
+  5:'sleepy',   6:'unimpressed', 7:'heart', 8:'laughing', 9:'funny',
+  10:'sad',     11:'crying', 12:'worried',  13:'shocked', 14:'skeptic',
+  15:'squint',  16:'unimpressed', 17:'delicious', 18:'kiss', 19:'silly',
+  20:'confused',
+};
+
+const cfg = {
+  w:128, h:64, fps:15,
+  radius:8, space:10,
+  renderer:'roboeyes',
+  blink:true, blinkI:3, blinkV:4,
+  idle:true, idleI:1, idleV:3,
+  curious:false, cyclops:false, sweat:false, tear:false,
+  cyclopsScale:140, cyclopsOffX:0, cyclopsOffY:0,
+  hflicker:false, vflicker:false, lovingDeco:false,
+  pulse:false, pulseAmp:20, pulsePeriod:1200, pulseMode:0,
+  eyeSplit:0, editEye:'L', syncMode:'mirror',
+  pPathPause:0,
+  mood:0,
+  styles:{},
+};
+
+// ---- 每个表情独立的一套眼型参数 ----
+const STYLE_KEYS = ['eyeW','eyeH','rTop','rBot','sTop','sBot','pupilSize','pupilX','pupilY',
+                    'pShape','pW','pH','pRadius','pPulse','pPulseAmp','pPulsePeriod','pPulseMode',
+                    'pMove','pTravel','pHoldA','pHoldB','pPathAx','pPathAy','pPathBx','pPathBy',
+                    'pPathSplit','pPathRx1','pPathRy1','pPathRx2','pPathRy2',
+                    'pPathRTravel','pPathRHoldA','pPathRHoldB',
+                    'lidTop','lidTopW','lidTopH','lidTopX','lidTopY','lidTopRad',
+                    'lidBot','lidBotW','lidBotH','lidBotX','lidBotY','lidBotRad','lidSplit',
+                    'lidTopR','lidTopWR','lidTopHR','lidTopXR','lidTopYR','lidTopRadR',
+                    'lidBotR','lidBotWR','lidBotHR','lidBotXR','lidBotYR','lidBotRadR',
+                    'heart','heartLobe','heartGap','heartLobeY','heartTip',
+                    'offX','offY','offXR','offYR','eyeBase','eyeBaseR',
+                    'mShape','mW','mH','mX','mY','mRad','mPulse','mPulseAmp','mPulsePeriod','mPulseMode',
+                    'mHole','mHoleW','mHoleH','mHoleX','mHoleY','mHoleRad',
+                    // ↓ 右眼专用（eyeSplit 开启时生效）：眼球本体也能和左眼完全不一样
+                    'eyeWR','eyeHR','rTopR','rBotR','sTopR','sBotR',
+                    'pupilSizeR','pupilXR','pupilYR','pShapeR','pWR','pHR','pRadiusR',
+                    'heartR','heartLobeR','heartGapR','heartLobeYR','heartTipR','eyeSplit','syncMode',
+                    // ↓ 叠加状态：每个表情独立开关 + 独立参数
+                    'blink','blinkI','blinkV',
+                    'idle','idleI','idleV',
+                    'curious','cyclops','sweat','tear',
+                    'cyclopsScale','cyclopsOffX','cyclopsOffY',
+                    'hflicker','vflicker','hAmp','vAmp','lovingDeco',
+                    'pulse','pulseAmp','pulsePeriod','pulseMode',
+                    'sleepZ'];
+const MOOD_CONST = {0:'DEFAULT',1:'TIRED',2:'ANGRY',3:'HAPPY',4:'SURPRISED',5:'SLEEPY',6:'EVIL',
+  7:'LOVING',8:'LAUGHING',9:'FUNNY',10:'SAD',11:'CRYING',12:'EMBARRASSED',13:'SHOCKED',
+  14:'THINKING',15:'WINKING',16:'COOL',17:'DELICIOUS',18:'KISSY',19:'SILLY',20:'CONFUSED',
+  21:'SPEAKING'};
+
+// ★ 2026-10-21 眼球本体支持左右分开：可分离字段清单 + 统一的读写入口。
+//   eyeSplit=0 时 UI 只有一套，改动同时写左眼和右眼（对称）；
+//   eyeSplit=1 时按「正在编辑」的目标写左眼或右眼，互不影响。
+const EYE_SPLIT_KEYS = ['eyeW','eyeH','rTop','rBot','sTop','sBot','offX','offY','eyeBase',
+                        'pupilSize','pupilX','pupilY','pShape','pW','pH','pRadius',
+                        'heart','heartLobe','heartGap','heartLobeY','heartTip'];
+function eyeRKey(k){ return k + 'R'; }
+function isEditingRight(){ return !!Number(cfg.eyeSplit) && cfg.editEye === 'R'; }
+// 同步模式下的两种"跟随"方式：
+//   mirror 对称 / 镜像 —— 上/下斜率取相反数，眼球水平偏移也取反（真正的水平镜像）
+//   copy   复制 —— 右眼就是左眼的平移拷贝，连斜率方向都一样
+const MIRROR_NEGATE = { sTop: 1, sBot: 1, offX: 1 };
+function followRightValue(k, v){
+  const n = Number(v);
+  const base = isNaN(n) ? 0 : n;
+  if (cfg.syncMode === 'mirror' && MIRROR_NEGATE[k]) return -base;
+  return base;
+}
+function setStyleValue(key, val){
+  const s = currentStyle();
+  const splittable = EYE_SPLIT_KEYS.indexOf(key) >= 0;
+  if (splittable && isEditingRight()) {
+    // 只改右眼；cfg[key] 保持"左眼值"不动，否则 applyGeometry 会把左眼也改掉
+    s[eyeRKey(key)] = val;
+    cfg[eyeRKey(key)] = val;
+    return;
+  }
+  cfg[key] = val;
+  if (STYLE_KEYS.indexOf(key) >= 0) s[key] = val;
+  // 同步模式：右眼按 copy / mirror 跟随左眼
+  if (splittable && !Number(cfg.eyeSplit)) {
+    const rv = followRightValue(key, val);
+    s[eyeRKey(key)] = rv;
+    cfg[eyeRKey(key)] = rv;
+  }
+}
+function shownValue(s, k){
+  if (EYE_SPLIT_KEYS.indexOf(k) >= 0 && isEditingRight()) {
+    const r = s[eyeRKey(k)];
+    return (r === undefined) ? s[k] : r;
+  }
+  return s[k];
+}
+
+function defaultStyle(){
+  return { eyeW:36, eyeH:36, rTop:0, rBot:0, sTop:0, sBot:0,
+           pupilSize:0, pupilX:0, pupilY:0, pShape:0, pW:0, pH:0,
+           pRadius:0, pPulse:0, pPulseAmp:25, pPulsePeriod:900, pPulseMode:0,
+           pMove:0, pTravel:600, pHoldA:600, pHoldB:600,
+           pPathAx:0, pPathAy:0, pPathBx:0, pPathBy:0,
+           pPathSplit:0, pPathRx1:0, pPathRy1:0, pPathRx2:0, pPathRy2:0,
+           pPathRTravel:600, pPathRHoldA:600, pPathRHoldB:600,
+           lidTop:255, lidTopW:100, lidTopH:20, lidTopX:0, lidTopY:-40, lidTopRad:0,
+           lidBot:255, lidBotW:100, lidBotH:20, lidBotX:0, lidBotY:40, lidBotRad:0,
+           lidSplit:0,
+           lidTopR:255, lidTopWR:100, lidTopHR:20, lidTopXR:0, lidTopYR:-40, lidTopRadR:0,
+           lidBotR:255, lidBotWR:100, lidBotHR:20, lidBotXR:0, lidBotYR:40, lidBotRadR:0,
+           custom:false,
+           heart:0, heartLobe:25, heartGap:20, heartLobeY:25, heartTip:50,
+           // 右眼专用（eyeSplit 开启时生效，默认与左眼一致）
+           eyeSplit:0, eyeWR:36, eyeHR:36, rTopR:0, rBotR:0, sTopR:0, sBotR:0,
+           offX:0, offY:0, offXR:0, offYR:0, eyeBase:0, eyeBaseR:0,
+           mShape:0, mW:34, mH:14, mX:0, mY:17, mRad:0, mPulse:0, mPulseAmp:25, mPulsePeriod:300, mPulseMode:0,
+           mHole:0, mHoleW:0, mHoleH:0, mHoleX:0, mHoleY:0, mHoleRad:0,
+           pupilSizeR:0, pupilXR:0, pupilYR:0, pShapeR:0, pWR:0, pHR:0, pRadiusR:0,
+           heartR:0, heartLobeR:25, heartGapR:20, heartLobeYR:25, heartTipR:50,
+           syncMode:'mirror',
+           // 叠加状态（每个表情独立一套）
+           blink:1, blinkI:3, blinkV:4,
+           idle:1, idleI:1, idleV:3,
+           curious:0, cyclops:0, sweat:0, tear:0,
+           cyclopsScale:140, cyclopsOffX:0, cyclopsOffY:0,
+           hflicker:0, vflicker:0, hAmp:20, vAmp:5, lovingDeco:0,
+           pulse:0, pulseAmp:20, pulsePeriod:1200, pulseMode:0,
+           sleepZ:1 };
+}
+function currentStyle(){
+  if (!cfg.styles[cfg.mood]) {
+    // ★ 2026-10-21 所有表情都以「中性」（mood 0）当前这套为母本，
+    //   而不是各自的硬编码默认值 —— 这样"从中性改起"才是同一个起点。
+    //   注意用 cfg.styles[0] 而不是 currentStyle()，避免递归。
+    const base = cfg.styles[0] ? Object.assign({}, cfg.styles[0]) : defaultStyle();
+    cfg.styles[cfg.mood] = base;
+  }
+  return cfg.styles[cfg.mood];
+}
+function fmtVal(k, v){
+  if (k === 'lidTop' || k === 'lidBot' || k === 'lidTopR' || k === 'lidBotR')
+    return ({ 255:'按表情', 0:'不加', 1:'三角', 2:'矩形', 3:'椭圆',
+              4:'三角◀', 5:'三角▶', 6:'直◤', 7:'直◥', 8:'直◣', 9:'直◢' })[v] ?? String(v);
+  if (k === 'mShape') return ['关闭','矩形','椭圆','上半圆','下半圆','三角尖上','三角尖下','正圆'][v] ?? String(v);
+  if (k === 'offX' || k === 'offY' || k === 'offXR' || k === 'offYR' ||
+      k === 'mW' || k === 'mH' || k === 'mX' || k === 'mY') return v + 'px';
+  if (k === 'mRad' || k === 'mPulseAmp') return v + '%';
+  if (k === 'mPulsePeriod') return v + 'ms';
+  if (k === 'mPulseMode') return ['宽高一起','只变高','只变宽'][v] ?? String(v);
+  if (k === 'eyeBase' || k === 'eyeBaseR') return ['矩形','椭圆','正圆','三角▲','三角▼','菱形'][v] ?? String(v);
+  if (k === 'mHole') return ['不挖','矩形','椭圆','上半圆','下半圆','三角尖上','三角尖下','正圆'][v] ?? String(v);
+  if (k === 'mHoleW' || k === 'mHoleH' || k === 'mHoleX' || k === 'mHoleY') return v + 'px';
+  if (k === 'mHoleRad') return v + '%';
+  if (k === 'pShape' || k === 'pShapeR') return ['圆角','椭圆','方形'][v] ?? String(v);
+  if (k === 'eyeW' || k === 'eyeH' || k === 'eyeWR' || k === 'eyeHR') return String(v);
+  if (v === 0 && (k === 'pupilSize' || k === 'pW' || k === 'pH' || k === 'pupilSizeR' || k === 'pWR' || k === 'pHR')) return '默认';
+  if (k === 'pupilSize' || k === 'pupilSizeR') return v + '%';
+  if (k === 'sTop' || k === 'sBot' || k === 'pupilX' || k === 'pupilY' ||
+      k === 'rTop' || k === 'rBot' || k === 'sTopR' || k === 'sBotR' ||
+      k === 'pupilXR' || k === 'pupilYR' || k === 'rTopR' || k === 'rBotR') return v + '%';
+  if (k === 'lidTopX' || k === 'lidTopY' || k === 'lidBotX' || k === 'lidBotY') return v + '%';
+  if (k === 'lidTopW' || k === 'lidTopH' || k === 'lidBotW' || k === 'lidBotH') return v + '%';
+  if (k === 'heartLobe' || k === 'heartGap' || k === 'heartLobeY' || k === 'heartTip' ||
+      k === 'heartLobeR' || k === 'heartGapR' || k === 'heartLobeYR' || k === 'heartTipR') return v + '%';
+  return String(v);
+}
+function syncCustomBtn(){
+  const btn = document.getElementById('tg-custom');
+  if (!btn) return;
+  btn.textContent = cfg.custom ? '已开启' : '关闭';
+  btn.classList.toggle('on', cfg.custom);
+}
+function syncHeartBtn(){
+  const btn = document.getElementById('tg-heart');
+  if (btn) {
+    const on = Number(shownValue(currentStyle(), 'heart'));
+    btn.textContent = on ? '已开启（实心，无瞳孔）' : '关闭';
+    btn.classList.toggle('on', !!on);
+  }
+  syncAllToggles();
+}
+
+// 所有开关按钮的文案/高亮都跟着"当前表情这一套"走
+const TOGGLE_MAP = [
+  ['tg-blink', 'blink', '自动眨眼'],
+  ['tg-idle', 'idle', '空闲漂移'],
+  ['tg-curious', 'curious', '好奇'],
+  ['tg-cyclops', 'cyclops', '独眼'],
+  ['tg-sweat', 'sweat', '汗滴'],
+  ['tg-tear', 'tear', '泪滴'],
+  ['tg-hflicker', 'hflicker', '水平抖动'],
+  ['tg-vflicker', 'vflicker', '垂直抖动'],
+  ['tg-sleepz', 'sleepZ', '睡觉 Z'],
+  ['tg-lovedeco', 'lovingDeco', '爱慕小心心'],
+  ['tg-pulse', 'pulse', '尺寸跳动'],
+  ['tg-pmove', 'pMove', '瞳孔自动移动'],
+];
+function syncAllToggles(){
+  TOGGLE_MAP.forEach(([id, key]) => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('on', !!Number(cfg[key]));
+  });
+  const pupilMoveBtn = document.getElementById('tg-pmove');
+  if (pupilMoveBtn) {
+    pupilMoveBtn.textContent = !Number(cfg.pMove) ? '关闭'
+      : (Number(cfg.pPathPause) ? '⏸ 已暂停（点一下继续）' : '已开启');
+  }
+  const splitBtn = document.getElementById('tg-lid-split');
+  if (splitBtn) splitBtn.textContent = cfg.lidSplit ? '✂️ 左右分开（右眼用自己那组）' : '🔗 两只眼同步（右眼跟随左眼）';
+  const badge = document.getElementById('lid-mode-badge');
+  if (badge) {
+    badge.textContent = cfg.lidSplit ? '当前：左右分开调' : '当前：两只眼同步';
+    badge.classList.toggle('on', !!Number(cfg.lidSplit));
+  }
+  const rightCard = document.getElementById('lid-right-card');
+  if (rightCard) rightCard.classList.toggle('lid-disabled', !Number(cfg.lidSplit));
+  // 眼球左右分开
+  const eyeSplitBtn = document.getElementById('tg-eye-split');
+  if (eyeSplitBtn) {
+    eyeSplitBtn.textContent = cfg.eyeSplit ? '✂️ 左右分开（右眼用自己那套）' : '🔗 两只眼同步（右眼跟随左眼）';
+    eyeSplitBtn.classList.toggle('on', !!Number(cfg.eyeSplit));
+  }
+  const eyeBadge = document.getElementById('eye-mode-badge');
+  if (eyeBadge) {
+    eyeBadge.textContent = cfg.eyeSplit ? '当前：左右分开调' : '当前：两只眼同步';
+    eyeBadge.classList.toggle('on', !!Number(cfg.eyeSplit));
+  }
+  const targetRow = document.getElementById('eye-target-row');
+  if (targetRow) targetRow.style.display = cfg.eyeSplit ? '' : 'none';
+  const syncRow = document.getElementById('sync-mode-row');
+  // ★ 2026-10-26 分开模式下隐藏「对称 / 复制」：这个按钮的语义是「退出分开、右眼跟随左眼」，
+  //   在分开模式里点它会把 eyeSplit 关掉 —— 用户以为在调"对称"，实际把两只瞳孔又变成一模一样，
+  //   看起来就像"分开模式不起作用"。要让右眼回到左眼那套，用瞳孔页的「↺ 用左眼瞳孔覆盖右眼」（不退出分开）。
+  if (syncRow) syncRow.style.display = cfg.eyeSplit ? 'none' : '';
+  const syncRow2 = document.getElementById('sync-mode-row2');
+  if (syncRow2) syncRow2.style.display = cfg.eyeSplit ? 'none' : '';
+  const syncMirrorBtn = document.getElementById('btn-sync-mirror');
+  const syncCopyBtn = document.getElementById('btn-sync-copy');
+  const mirrorMode = (cfg.syncMode !== 'copy');
+  if (syncMirrorBtn) syncMirrorBtn.classList.toggle('on', mirrorMode);
+  if (syncCopyBtn) syncCopyBtn.classList.toggle('on', !mirrorMode);
+  const targetBtn = document.getElementById('tg-eye-target');
+  if (targetBtn) targetBtn.textContent = (cfg.editEye === 'R') ? '👉 右眼（只改右眼）' : '👈 左眼（只改左眼）';
+  const pp = document.getElementById('tg-ppulse');
+  if (pp) { pp.textContent = cfg.pPulse ? '已开启' : '关闭'; pp.classList.toggle('on', !!Number(cfg.pPulse)); }
+  const hb = document.getElementById('tg-heart');
+  if (hb) hb.classList.toggle('on', !!Number(shownValue(currentStyle(), 'heart')));
+  syncPathButtons();
+}
+function loadStyleToUI(){
+  const s = currentStyle();
+  // ★ eyeSplit 必须最先落到 cfg：下面的循环要靠它决定右眼是"跟随左眼"还是"用自己那套"。
+  cfg.eyeSplit = s.eyeSplit ? 1 : 0;
+  STYLE_KEYS.forEach(k => {
+    const splittable = EYE_SPLIT_KEYS.indexOf(k) >= 0;
+    if (splittable) {
+      // ★ cfg[k] 永远存「左眼」的值（applyGeometry 用它画左眼），
+      //   哪怕当前正在编辑右眼也不能拿右眼的值盖掉它 —— 否则切换表情后预览会用上一个表情的左眼参数。
+      cfg[k] = s[k];
+      const r = s[eyeRKey(k)];
+      // ★ 2026-10-22「同步」模式下右眼必须完全由左眼派生，不能沿用残留的 *R 值。
+      //   以前这里只要 *R 有值就用它，于是「思考」这种曾经分开调过、后来又关掉分开的表情，
+      //   右眼还挂着旧的独立尺寸 —— 预览看起来左右不一样大，UI 却显示「两只眼同步」，
+      //   而且生成表时 R 也带着旧值，固件里 rSet 判定成"调过右眼"，真机同样不一样大。
+      cfg[eyeRKey(k)] = cfg.eyeSplit && r !== undefined && r !== null ? r : followRightValue(k, s[k]);
+    } else {
+      cfg[k] = s[k];
+    }
+    // 但 UI 控件显示的是「正在编辑的那只眼」的值
+    const disp = splittable ? shownValue(s, k) : s[k];
+    const el = document.getElementById(k);
+    if (el) el.value = (el.tagName === 'SELECT') ? String(disp) : disp;
+    const out = document.getElementById(k + '-v');
+    if (out) out.textContent = fmtVal(k, disp);
+  });
+  cfg.custom = !!s.custom || (s.rTop || s.rBot || s.sTop || s.sBot) ? true : false;
+  cfg.pPathPause = 0;
+  // 存档里若残留「右眼独立路径」但已不是分开模式，归一化掉（否则 UI 说分开、实际在跟随）
+  if (!Number(cfg.eyeSplit) && Number(cfg.pPathSplit)) {
+    cfg.pPathSplit = 0;
+    s.pPathSplit = 0;
+  }
+  syncCustomBtn();
+  syncHeartBtn();
+  syncPathButtons();
+}
+function rememberStyle(){
+  const s = currentStyle();
+  STYLE_KEYS.forEach(k => {
+    // 正在编辑右眼时，cfg[k] 显示的是右眼的值，绝不能拿它覆盖左眼
+    if (EYE_SPLIT_KEYS.indexOf(k) >= 0 && isEditingRight()) return;
+    if (cfg[k] !== undefined) s[k] = cfg[k];
+  });
+  s.custom = cfg.custom;
+}
+
+// ★ 2026-10-21 自动保存：以前所有参数只存在内存里，刷新一次全没了（实测踩过）。
+//   现在每次改动都写 localStorage，重新打开页面自动恢复。
+const LS_KEY = 'oled_preview_state_v3';
+function saveStyles(){
+  try {
+    const st = { v: 2, mood: cfg.mood, styles: cfg.styles, eyeSplit: cfg.eyeSplit,
+                 syncMode: cfg.syncMode,
+                 g: { w: cfg.w, h: cfg.h, fps: cfg.fps, radius: cfg.radius, space: cfg.space } };
+    localStorage.setItem(LS_KEY, JSON.stringify(st));
+  } catch (e) { /* file:// 下可能没有 localStorage，忽略 */ }
+}
+function loadStyles(){
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (!raw) return false;
+    const d = JSON.parse(raw);
+    if (!d || !d.styles) return false;
+    // ★ 2026-10-22 用 defaultStyle() 补齐：老存档里没有后来新增的字段
+    //   （眼球偏移 offX/offY、嘴巴 mShape/mW/mH…），直接赋值会让它们变成 undefined，
+    //   滑杆显示 0、生成的表也全 0，看起来像"新加的功能不生效"。
+    const merged = {};
+    for (const k in d.styles) merged[k] = Object.assign(defaultStyle(), d.styles[k]);
+    cfg.styles = merged;
+    if (d.g) { cfg.w = d.g.w; cfg.h = d.g.h; cfg.fps = d.g.fps; cfg.radius = d.g.radius; cfg.space = d.g.space; }
+    if (d.eyeSplit !== undefined) cfg.eyeSplit = d.eyeSplit;
+    if (d.syncMode) cfg.syncMode = d.syncMode;
+    if (d.mood !== undefined) cfg.mood = d.mood;
+    return true;
+  } catch (e) { return false; }
+}
+function loadProjectStyles(){
+  const project = window.PROJECT_EMOTIONS;
+  if (!project || project.version !== 1 || !project.styles) return false;
+  const merged = {};
+  for (const k in project.styles) merged[k] = Object.assign(defaultStyle(), project.styles[k]);
+  cfg.styles = merged;
+  cfg.mood = 0;
+  return true;
+}
+// 给外部/控制台用的导入导出（也方便我把之前的表反解回来）
+// ★ 2026-11-29 v3：为"粉丝把 JSON 丢给 AI 改固件"服务 —— 额外带上目标文件、表情索引表
+//   和**已经生成好的 C++ 片段**，AI 拿到就能直接落到 roboeyes_adapter.cc，不用它自己猜格式。
+window.exportStyles = (withCpp) => {
+  let cpp = '';
+  if (withCpp !== false) {
+    try { updateCode(); } catch (e) { /* updateCode 未就绪也不影响导出参数 */ }
+    const pre = document.getElementById('code');
+    if (pre) cpp = pre.textContent || '';
+  }
+  return JSON.stringify({
+    v: 3,
+    _meta: {
+      tool: 'oled_preview 表情编辑器（FluxGarage RoboEyes / 128x64 OLED）',
+      target_file: 'main/display/roboeyes_adapter.cc',
+      target_class: 'RoboEyesAdapter',
+      howto: [
+        'cpp 是已经生成好的 C++：第一段贴到 RoboEyesAdapter::Begin()（eyes_ptr 创建之后），其余替换同名表（kMoodStates / kMoodOffsets / kMoodEyeBases / kMoodMouths / 动画表）。',
+        'styles 是逐表情原始参数（单位 px / % / ms）；要微调外观就改它，再按同样的表格式翻译成 C++。',
+        'styles 的键 = 表情索引（0~21），含义见 moods；没出现的键表示该表情沿用默认值。',
+        '改完重新编译烧录即可，不需要动字体 / 图片资源。'
+      ],
+      moods: MOOD_CONST,
+      mood_index_note: 'styles 的键就是这个索引 → 固件里的表情常量名'
+    },
+    mood: cfg.mood,
+    styles: cfg.styles,
+    eyeSplit: cfg.eyeSplit,
+    syncMode: cfg.syncMode,
+    g: { w: cfg.w, h: cfg.h, fps: cfg.fps, radius: cfg.radius, space: cfg.space },
+    cpp: cpp
+  }, null, 2);
+};
+window.importStyles = (json) => {
+  const d = typeof json === 'string' ? JSON.parse(json) : json;
+  if (!d || !d.styles) return false;
+  // 允许只给部分字段：缺的用该表情的 defaults 补齐
+  const merged = {};
+  for (const k in d.styles) merged[k] = Object.assign(defaultStyle(), d.styles[k]);
+  cfg.styles = merged;
+  if (d.eyeSplit !== undefined) cfg.eyeSplit = d.eyeSplit;
+  if (d.syncMode) cfg.syncMode = d.syncMode;
+  if (d.g) {
+    if (d.g.radius !== undefined) cfg.radius = d.g.radius;
+    if (d.g.space !== undefined) cfg.space = d.g.space;
+    if (d.g.fps !== undefined) cfg.fps = d.g.fps;
+  }
+  saveStyles();
+  loadStyleToUI(); syncAllToggles(); applyGeometry(); updateCode();
+  return true;
+};
+
+const screen = document.getElementById('screen');
+const ctx = screen.getContext('2d', { willReadFrequently:true });
+let paused = false, moodLabel = '中性 😶';
+
+function initEyes() {
+  screen.width = cfg.w; screen.height = cfg.h;
+  screen.style.width = (cfg.w * 5) + 'px';
+  screen.style.height = (cfg.h * 5) + 'px';
+  document.getElementById('grid').setAttribute('viewBox', `0 0 ${cfg.w} ${cfg.h}`);
+  R.init(cfg.w, cfg.h, cfg.fps);
+  CY.init(cfg.w, cfg.h);
+  CY.setRandomBlink(cfg.blink);
+  CY.setRandomLook(cfg.idle);
+  CY.setExpression(MOOD_TO_CAIYU[cfg.mood] || 'normal');
+  loadStyleToUI();
+  applyGeometry();
+  applyAnimFlags();
+  R.setMood(cfg.mood);
+  buildGrid();
+}
+
+function applyGeometry() {
+  const split = !!Number(cfg.eyeSplit);
+  // ★ 2026-10-22 调参器里的外观 100% 由参数表决定，必须屏蔽原库对
+  //   thinking/silly/surprised/shocked/sleepy/embarrassed/loving/winking 的硬编码几何变形。
+  //   否则「思考」右眼被压扁 1/3、「搞笑」左右大小眼，宽高怎么调都对不上，
+  //   而且「对称」永远做不出一样大的两只眼。
+  R.setMaskBuiltinFx(true);
+  // 右眼总是单独传一套参数：同步模式下它就是 镜像/复制 左眼的结果。
+  // 库里的 eyeSplit 开关必须恒为 true，否则库会忽略右眼那套参数 →
+  // 「对称」模式算出来的 -斜率 根本不会生效（看起来两只眼还是同向斜）。
+  const rv = (k) => {
+    const v = cfg[k];
+    return (v === undefined || v === null || v === '') ? followRightValue(k.slice(0, -1), cfg[k.slice(0, -1)]) : v;
+  };
+  R.setWidth(cfg.eyeW, rv('eyeWR'));
+  R.setHeight(cfg.eyeH, rv('eyeHR'));
+  R.setBorderradius(cfg.radius, cfg.radius);
+  R.setSpacebetween(cfg.space);
+  R.setPupilSizePercent(cfg.pupilSize);
+  R.setPupilOffsetPercent(cfg.pupilX, cfg.pupilY);
+  R.setCustomEyeShape(cfg.custom, cfg.rTop, cfg.rBot, cfg.sTop, cfg.sBot);
+  R.setPupilShape(cfg.pShape, cfg.pW, cfg.pH);
+  R.setPupilRadius(cfg.pRadius);
+  R.setPupilPulse(!!cfg.pPulse, cfg.pPulseAmp, cfg.pPulsePeriod, cfg.pPulseMode);
+  R.setPupilPath(!!cfg.pMove && !cfg.pPathPause, cfg.pPathAx, cfg.pPathAy, cfg.pPathBx, cfg.pPathBy,
+                 cfg.pTravel, cfg.pHoldA, cfg.pHoldB);
+  R.setPupilPathR(!!cfg.pPathSplit, cfg.pPathRx1, cfg.pPathRy1, cfg.pPathRx2, cfg.pPathRy2,
+                  cfg.pPathRTravel, cfg.pPathRHoldA, cfg.pPathRHoldB);
+  R.setEyeSplit(true);
+  R.setPupilSplit(split);
+  R.setCustomEyeShapeR(rv('rTopR'), rv('rBotR'), rv('sTopR'), rv('sBotR'));
+  R.setPupilSizePercentR(rv('pupilSizeR'));
+  R.setPupilOffsetPercentR(rv('pupilXR'), rv('pupilYR'));
+  R.setPupilShapeR(rv('pShapeR'), rv('pWR'), rv('pHR'), rv('pRadiusR'));
+  R.setHeartEyesR(!!rv('heartR'));
+  R.setHeartShapeR(rv('heartLobeR'), rv('heartGapR'), rv('heartLobeYR'), rv('heartTipR'));
+  R.setTopLid(cfg.lidTop, cfg.lidTopW, cfg.lidTopH, cfg.lidTopX, cfg.lidTopY);
+  R.setBottomLid(cfg.lidBot, cfg.lidBotW, cfg.lidBotH, cfg.lidBotX, cfg.lidBotY);
+  R.setLidSplit(!!cfg.lidSplit);
+  R.setTopLidR(cfg.lidTopR, cfg.lidTopWR, cfg.lidTopHR, cfg.lidTopXR, cfg.lidTopYR);
+  R.setBottomLidR(cfg.lidBotR, cfg.lidBotWR, cfg.lidBotHR, cfg.lidBotXR, cfg.lidBotYR);
+  R.setLidRadius(cfg.lidTopRad, cfg.lidBotRad);
+  R.setLidRadiusR(cfg.lidTopRadR, cfg.lidBotRadR);
+  R.setHeartEyes(!!cfg.heart);
+  R.setHeartShape(cfg.heartLobe, cfg.heartGap, cfg.heartLobeY, cfg.heartTip);
+  R.setEyeBaseShape(cfg.eyeBase);
+  R.setEyeBaseShapeR(rv('eyeBaseR'));
+  R.setEyeOffset(cfg.offX, cfg.offY);
+  R.setEyeOffsetR(rv('offXR'), rv('offYR'));
+  R.setMouth(cfg.mShape, cfg.mW, cfg.mH, cfg.mX, cfg.mY, cfg.mRad);
+  R.setMouthPulse(!!cfg.mPulse, cfg.mPulseAmp, cfg.mPulsePeriod, cfg.mPulseMode);
+  R.setMouthHole(cfg.mHole, cfg.mHoleW, cfg.mHoleH, cfg.mHoleX, cfg.mHoleY, cfg.mHoleRad);
+  R.setSleepMarks(!!cfg.sleepZ);
+  R.setLovingDeco(!!cfg.lovingDeco);
+}
+
+function applyAnimFlags() {
+  R.setAutoblinker(cfg.blink, cfg.blinkI, cfg.blinkV);
+  R.setIdleMode(cfg.idle, cfg.idleI, cfg.idleV);
+  R.setCuriosity(cfg.curious);
+  R.setCyclopsScale(cfg.cyclopsScale);
+  R.setCyclopsOffset(cfg.cyclopsOffX, cfg.cyclopsOffY);
+  R.setCyclops(cfg.cyclops);
+  R.setSweat(cfg.sweat);
+  R.setTear(cfg.tear);
+  R.setHFlicker(cfg.hflicker, cfg.hAmp);
+  R.setVFlicker(cfg.vflicker, cfg.vAmp);
+  R.setSizePulse(cfg.pulse, cfg.pulseAmp, cfg.pulsePeriod, cfg.pulseMode);
+  CY.setRandomBlink(cfg.blink);
+  CY.setRandomLook(cfg.idle);
+}
+
+let imgData = null;
+function render() {
+  const isCaiyu = (cfg.renderer === 'caiyu');
+  const fb = isCaiyu ? CY.getBuffer() : R.getFb();
+  if (!imgData || imgData.width !== fb.w || imgData.height !== fb.h) {
+    imgData = ctx.createImageData(fb.w, fb.h);
+    for (let i = 3; i < imgData.data.length; i += 4) imgData.data[i] = 255;
+  }
+  const d = imgData.data;
+  for (let y = 0; y < fb.h; y++) {
+    const row = y * fb.stride;
+    for (let x = 0; x < fb.w; x++) {
+      const bit = (fb.buf[row + (x >> 3)] >> (7 - (x & 7))) & 1;
+      // RoboEyes 位图 1=点亮；caiyu 沿用原码 kInk=0，所以取反
+      const on = isCaiyu ? (bit === 0) : (bit === 1);
+      const p = (y * fb.w + x) * 4;
+      const v = on ? 255 : 0;
+      d[p] = v; d[p+1] = v; d[p+2] = v;
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+  if (isCaiyu) {
+    document.getElementById('meta').textContent =
+      `${fb.w}×${fb.h} · caiyu · ${CY.getExpression()} · 眼 40×40 · 间距 8`;
+    const cm = document.getElementById('caiyu-meta');
+    if (cm) cm.textContent = `当前：${CY.getExpression()}（mood ${cfg.mood} → ${MOOD_TO_CAIYU[cfg.mood]}）`;
+    return;
+  }
+  const geo = R.getGeometry();
+  document.getElementById('meta').textContent =
+    `${fb.w}×${fb.h} · ${cfg.fps}fps · 眼 ${geo.eyeLw}×${geo.eyeLh} · 圆角 ${geo.radiusL} · 间距 ${geo.space}`;
+}
+
+let rafId = null, lastT = 0;
+function loop(t) {
+  if (!paused) {
+    if (cfg.renderer === 'caiyu') {
+      CY.update(t);
+    } else {
+      R.setNow(t);
+      R.update();
+    }
+    render();
+  }
+  rafId = requestAnimationFrame(loop);
+}
+
+function buildGrid() {
+  const svg = document.getElementById('grid');
+  let s = '';
+  for (let x = 0; x <= cfg.w; x++) s += `<line x1="${x}" y1="0" x2="${x}" y2="${cfg.h}" stroke="#4ecdc4" stroke-width="0.06"/>`;
+  for (let y = 0; y <= cfg.h; y++) s += `<line x1="0" y1="${y}" x2="${cfg.w}" y2="${y}" stroke="#4ecdc4" stroke-width="0.06"/>`;
+  svg.innerHTML = s;
+}
+
+// ---- UI: 表情 ----
+const moodsEl = document.getElementById('moods');
+MOODS.forEach((m, i) => {
+  const b = document.createElement('button');
+  b.textContent = m.label;
+  b.title = m.name;
+  b.dataset.mood = m.val;
+  b.addEventListener('click', () => {
+    rememberStyle();          // 先保存上一个表情刚调的参数
+    cfg.mood = m.val;
+    moodLabel = m.label;
+    R.setMood(m.val);
+    CY.setExpression(MOOD_TO_CAIYU[m.val] || 'normal');
+    if (m.val === 11) R.setTear(true);          // 与固件 cry 分支一致
+    if (m.val === 8) R.animLaugh();
+    if (m.val === 20) R.animConfused();
+    loadStyleToUI();          // 载入这个表情自己那套参数
+    applyGeometry();
+    [...moodsEl.children].forEach(c => c.classList.toggle('on', c === b));
+    updateCode();
+  });
+  // ★ 2026-10-22 原来写的是 `m.val === cfg.mood && i === 0`，
+  //   等于只有索引 0（中性）能被高亮：从 localStorage 恢复出"思考"时，
+  //   参数是思考的、高亮却停在中性 —— 用户以为在改中性，实际在改别的表情。
+  if (m.val === cfg.mood) b.classList.add('on');
+  moodsEl.appendChild(b);
+});
+
+// 恢复存档/外部导入后，把高亮对齐到当前 mood
+function syncMoodHighlight() {
+  const kids = [...moodsEl.children];
+  for (const c of kids) c.classList.toggle('on', Number(c.dataset.mood) === Number(cfg.mood));
+}
+syncMoodHighlight();
+
+// ---- UI: 九宫格位置 ----
+const posEl = document.getElementById('posgrid');
+POS.forEach(([label, val], idx) => {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.title = '定点看（会关闭空闲漂移）';
+  b.addEventListener('click', () => {
+    cfg.idle = false;
+    document.getElementById('tg-idle').classList.remove('on');
+    R.setIdleMode(false, cfg.idleI, cfg.idleV);
+    R.setPosition(val);
+    const row = Math.floor(idx / 3) - 1, col = (idx % 3) - 1;
+    CY.setLook(col * 0.6, row * 0.6, true);
+    updateCode();
+  });
+  posEl.appendChild(b);
+});
+
+// ---- UI: 滑块 ----
+function bindSlider(id, key, fmt, after) {
+  const el = document.getElementById(id);
+  const out = document.getElementById(id + '-v');
+  el.value = (cfg[key] !== undefined) ? cfg[key] : 0;
+  out.textContent = fmt ? fmt(cfg[key]) : cfg[key];
+  el.addEventListener('input', () => {
+    const v = Number(el.value);
+    setStyleValue(key, v);
+    out.textContent = fmt ? fmt(v) : v;
+    if (after) after();
+    updateCode();
+  });
+}
+bindSlider('eyeW', 'eyeW', null, applyGeometry);
+bindSlider('eyeH', 'eyeH', null, applyGeometry);
+bindSlider('radius', 'radius', null, applyGeometry);
+bindSlider('space', 'space', null, applyGeometry);
+bindSlider('offX', 'offX', v => v + 'px', applyGeometry);
+bindSlider('offY', 'offY', v => v + 'px', applyGeometry);
+bindSlider('offXR', 'offXR', v => v + 'px', applyGeometry);
+bindSlider('offYR', 'offYR', v => v + 'px', applyGeometry);
+bindSlider('mW', 'mW', v => v + 'px', applyGeometry);
+bindSlider('mH', 'mH', v => v + 'px', applyGeometry);
+bindSlider('mX', 'mX', v => v + 'px', applyGeometry);
+bindSlider('mY', 'mY', v => v + 'px', applyGeometry);
+bindSlider('mRad', 'mRad', v => v + '%', applyGeometry);
+bindSlider('mPulseAmp', 'mPulseAmp', v => v + '%', applyGeometry);
+bindSlider('mPulsePeriod', 'mPulsePeriod', v => v + 'ms', applyGeometry);
+bindSlider('mHoleW', 'mHoleW', v => v + 'px', applyGeometry);
+bindSlider('mHoleH', 'mHoleH', v => v + 'px', applyGeometry);
+bindSlider('mHoleX', 'mHoleX', v => v + 'px', applyGeometry);
+bindSlider('mHoleY', 'mHoleY', v => v + 'px', applyGeometry);
+bindSlider('mHoleRad', 'mHoleRad', v => v + '%', applyGeometry);
+bindToggle('tg-mPulse', 'mPulse', applyGeometry);
+bindSlider('pupilSize', 'pupilSize', v => v === 0 ? '默认' : v + '%', applyGeometry);
+bindSlider('pupilX', 'pupilX', v => v + '%', () => { pausePathForEdit(); });
+bindSlider('pupilY', 'pupilY', v => v + '%', () => { pausePathForEdit(); });
+bindSlider('rTop', 'rTop', v => v === 0 ? '默认' : v + '%', applyGeometry);
+bindSlider('rBot', 'rBot', v => v === 0 ? '默认' : v + '%', applyGeometry);
+bindSlider('sTop', 'sTop', v => v + '%', applyGeometry);
+bindSlider('sBot', 'sBot', v => v + '%', applyGeometry);
+bindSlider('pW', 'pW', v => v === 0 ? '默认' : v + '%', applyGeometry);
+bindSlider('pH', 'pH', v => v === 0 ? '默认' : v + '%', applyGeometry);
+bindSlider('pRadius', 'pRadius', v => v === 0 ? '默认' : v + '%', applyGeometry);
+bindSlider('pPulseAmp', 'pPulseAmp', v => v + '%', applyGeometry);
+bindSlider('pPulsePeriod', 'pPulsePeriod', v => v + 'ms', applyGeometry);
+bindSlider('pTravel', 'pTravel', v => v + 'ms', applyGeometry);
+bindSlider('pHoldA', 'pHoldA', v => v + 'ms', applyGeometry);
+bindSlider('pHoldB', 'pHoldB', v => v + 'ms', applyGeometry);
+bindSlider('pPathRTravel', 'pPathRTravel', v => v + 'ms', applyGeometry);
+bindSlider('pPathRHoldA', 'pPathRHoldA', v => v + 'ms', applyGeometry);
+bindSlider('pPathRHoldB', 'pPathRHoldB', v => v + 'ms', applyGeometry);
+
+// ---- UI: 瞳孔两点位置（记录当前 X/Y 偏移）----
+function currentPupilOffset() {
+  return isEditingRight()
+    ? [Number(cfg.pupilXR) || 0, Number(cfg.pupilYR) || 0]
+    : [Number(cfg.pupilX) || 0, Number(cfg.pupilY) || 0];
+}
+// 右眼单独走动且正在编辑右眼时，位置按钮写右眼那套
+function pathEditRight() {
+  return !!Number(cfg.pPathSplit) && isEditingRight();
+}
+// 拖动偏移时先停下轨迹，让瞳孔跟着滑块走，方便找准两个位置
+function pausePathForEdit() {
+  if (Number(cfg.pMove) && !Number(cfg.pPathPause)) cfg.pPathPause = 1;
+  applyGeometry();
+  syncAllToggles();
+}
+function syncPathButtons() {
+  const right = pathEditRight();
+  const a = document.getElementById('btn-path-a');
+  const b = document.getElementById('btn-path-b');
+  const tag = Number(cfg.pPathSplit) ? (right ? '（右眼）' : '（左眼）') : '';
+  if (a) a.textContent = `📌 设为 A${tag} ▸ ${right ? cfg.pPathRx1 : cfg.pPathAx}%, ${right ? cfg.pPathRy1 : cfg.pPathAy}%`;
+  if (b) b.textContent = `📌 设为 B${tag} ▸ ${right ? cfg.pPathRx2 : cfg.pPathBx}%, ${right ? cfg.pPathRy2 : cfg.pPathBy}%`;
+  const splitBtn = document.getElementById('tg-path-split');
+  if (splitBtn) {
+    splitBtn.textContent = Number(cfg.pPathSplit) ? '✂️ 右眼用自己的两点' : '🔗 跟随左眼';
+    splitBtn.classList.toggle('on', !!Number(cfg.pPathSplit));
+  }
+  [['path-r-travel-row'], ['path-r-holda-row'], ['path-r-holdb-row']].forEach(([id]) => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = Number(cfg.pPathSplit) ? '' : 'none';
+  });
+}
+[['btn-path-a', '1'], ['btn-path-b', '2']].forEach(([id, point]) => {
+  document.getElementById(id).addEventListener('click', () => {
+    const [x, y] = currentPupilOffset();
+    const right = pathEditRight();
+    const kx = right ? ('pPathRx' + point) : (point === '1' ? 'pPathAx' : 'pPathBx');
+    const ky = right ? ('pPathRy' + point) : (point === '1' ? 'pPathAy' : 'pPathBy');
+    cfg[kx] = x;
+    cfg[ky] = y;
+    setStyleValue(kx, x);
+    setStyleValue(ky, y);
+    cfg.pPathPause = 0;  // 记好一个点就恢复往返，能立刻看到效果
+    syncPathButtons();
+    applyGeometry();
+    syncAllToggles();
+    updateCode();
+  });
+});
+// 「瞳孔自动移动」开关：已开启且被拖动暂停时，点一下 = 继续往返
+document.getElementById('tg-pmove').addEventListener('click', () => {
+  if (Number(cfg.pMove) && Number(cfg.pPathPause)) {
+    cfg.pPathPause = 0;
+  } else {
+    cfg.pMove = cfg.pMove ? 0 : 1;
+    cfg.pPathPause = 0;
+  }
+  setStyleValue('pMove', cfg.pMove);
+  syncAllToggles();
+  applyGeometry();
+  updateCode();
+});
+// 右眼是否用自己的两点（需要左右分开，否则两只眼本来就用同一套）
+document.getElementById('tg-path-split').addEventListener('click', () => {
+  cfg.pPathSplit = cfg.pPathSplit ? 0 : 1;
+  setStyleValue('pPathSplit', cfg.pPathSplit);
+  if (cfg.pPathSplit && !Number(cfg.eyeSplit)) {
+    cfg.eyeSplit = 1;
+    currentStyle().eyeSplit = 1;
+  }
+  syncPathButtons();
+  syncAllToggles();
+  loadStyleToUI();
+  applyGeometry();
+  updateCode();
+});
+bindSlider('lidTopW', 'lidTopW', null, applyGeometry);
+bindSlider('lidTopH', 'lidTopH', null, applyGeometry);
+bindSlider('lidTopX', 'lidTopX', v => v + '%', applyGeometry);
+bindSlider('lidTopY', 'lidTopY', v => v + '%', applyGeometry);
+bindSlider('lidBotW', 'lidBotW', null, applyGeometry);
+bindSlider('lidBotH', 'lidBotH', null, applyGeometry);
+bindSlider('lidBotX', 'lidBotX', v => v + '%', applyGeometry);
+bindSlider('lidBotY', 'lidBotY', v => v + '%', applyGeometry);
+bindSlider('lidTopWR', 'lidTopWR', v => v + '%', applyGeometry);
+bindSlider('lidTopHR', 'lidTopHR', v => v + '%', applyGeometry);
+bindSlider('lidTopXR', 'lidTopXR', v => v + '%', applyGeometry);
+bindSlider('lidTopYR', 'lidTopYR', v => v + '%', applyGeometry);
+bindSlider('lidBotWR', 'lidBotWR', v => v + '%', applyGeometry);
+bindSlider('lidBotHR', 'lidBotHR', v => v + '%', applyGeometry);
+bindSlider('lidBotXR', 'lidBotXR', v => v + '%', applyGeometry);
+bindSlider('lidBotYR', 'lidBotYR', v => v + '%', applyGeometry);
+bindSlider('lidTopRad', 'lidTopRad', v => v + '%', applyGeometry);
+bindSlider('lidBotRad', 'lidBotRad', v => v + '%', applyGeometry);
+bindSlider('lidTopRadR', 'lidTopRadR', v => v + '%', applyGeometry);
+bindSlider('lidBotRadR', 'lidBotRadR', v => v + '%', applyGeometry);
+bindSlider('heartLobe', 'heartLobe', v => v + '%', applyGeometry);
+bindSlider('heartLobeY', 'heartLobeY', v => v + '%', applyGeometry);
+bindSlider('heartTip', 'heartTip', v => v + '%', applyGeometry);
+bindSlider('heartGap', 'heartGap', v => v + '%', applyGeometry);
+bindSlider('fps', 'fps', null, () => R.setFramerate ? R.setFramerate(cfg.fps) : null);
+bindSlider('sw', 'w', null);
+bindSlider('sh', 'h', null);
+bindSlider('blinkI', 'blinkI', null, applyAnimFlags);
+bindSlider('blinkV', 'blinkV', null, applyAnimFlags);
+bindSlider('idleI', 'idleI', null, applyAnimFlags);
+bindSlider('idleV', 'idleV', null, applyAnimFlags);
+
+// ---- UI: 开关 ----
+function bindToggle(id, key, after) {
+  const el = document.getElementById(id);
+  el.classList.toggle('on', !!cfg[key]);
+  el.addEventListener('click', () => {
+    cfg[key] = cfg[key] ? 0 : 1;
+    el.classList.toggle('on', !!cfg[key]);
+    if (key === 'pMove') el.textContent = cfg[key] ? '已开启' : '关闭';
+    setStyleValue(key, cfg[key]);
+    if (key === 'heart') syncHeartBtn();
+    if (after) after();
+    updateCode();
+  });
+}
+bindToggle('tg-blink', 'blink', applyAnimFlags);
+bindToggle('tg-idle', 'idle', applyAnimFlags);
+bindToggle('tg-curious', 'curious', applyAnimFlags);
+bindToggle('tg-cyclops', 'cyclops', applyAnimFlags);
+bindToggle('tg-sweat', 'sweat', applyAnimFlags);
+bindToggle('tg-tear', 'tear', applyAnimFlags);
+bindToggle('tg-hflicker', 'hflicker', applyAnimFlags);
+bindToggle('tg-vflicker', 'vflicker', applyAnimFlags);
+bindToggle('tg-sleepz', 'sleepZ', applyGeometry);
+bindToggle('tg-lovedeco', 'lovingDeco', applyAnimFlags);
+bindToggle('tg-lid-split', 'lidSplit', () => { applyGeometry(); syncAllToggles(); });
+
+// ---- 眼球左右分开：总开关 + 正在编辑哪只眼 ----
+(function () {
+  const splitBtn = document.getElementById('tg-eye-split');
+  splitBtn.addEventListener('click', () => {
+    const s = currentStyle();
+    cfg.eyeSplit = cfg.eyeSplit ? 0 : 1;
+    s.eyeSplit = cfg.eyeSplit;
+    if (!cfg.eyeSplit) {
+      cfg.editEye = 'L';
+      // 退出分开 = 右眼跟随左眼，右眼独立路径也一并关掉，避免"显示分开但实际跟随"
+      cfg.pPathSplit = 0;
+      s.pPathSplit = 0;
+    } else if (!s.rightTouched) {
+      // 第一次打开「分开」时，把右眼初始化成左眼当前的样子（按当前跟随方式）
+      EYE_SPLIT_KEYS.forEach(k => { s[k + 'R'] = followRightValue(k, s[k]); });
+      s.rightTouched = 1;
+    }
+    cfg.editEye = 'L'; // 打开后先编辑左眼
+    loadStyleToUI();
+    syncAllToggles();
+    applyGeometry();
+    updateCode();
+  });
+  const targetBtn = document.getElementById('tg-eye-target');
+  targetBtn.addEventListener('click', () => {
+    cfg.editEye = (cfg.editEye === 'R') ? 'L' : 'R';
+    loadStyleToUI();
+    syncAllToggles();
+    updateCode();
+  });
+  // ★ 2026-10-26 「对称 / 复制」改成两个按钮：以前是一个 toggle，
+  //   按钮上显示的是"当前模式"，用户以为点它就是应用对称，实际点一下反而切成了复制 ——
+  //   于是"复制正常、对称没把瞳孔参数复制过去"。现在点哪个就应用哪个（幂等）。
+  function applySyncMode(mode) {
+    const s = currentStyle();
+    cfg.syncMode = mode;
+    s.syncMode = mode;
+    cfg.eyeSplit = 0;
+    s.eyeSplit = 0;
+    cfg.editEye = 'L';
+    cfg.pPathSplit = 0;
+    s.pPathSplit = 0;
+    // 瞳孔 / 眼球 / 心形：mirror 时斜率与水平偏移取反，其余原样复制
+    EYE_SPLIT_KEYS.forEach(k => {
+      const raw = Number(s[k]);
+      const v = (cfg.syncMode === 'mirror' && MIRROR_NEGATE[k]) ? -(isNaN(raw) ? 0 : raw) : (isNaN(raw) ? 0 : raw);
+      s[k + 'R'] = v;
+      cfg[k + 'R'] = v;
+    });
+    // 遮罩和移动路径也一起给右眼，避免"瞳孔数值一样但看起来不一样"
+    ['lidTop', 'lidTopW', 'lidTopH', 'lidTopX', 'lidTopY', 'lidTopRad',
+     'lidBot', 'lidBotW', 'lidBotH', 'lidBotX', 'lidBotY', 'lidBotRad', 'lidSplit'].forEach(k => {
+      s[k + 'R'] = s[k];
+      cfg[k + 'R'] = s[k];
+    });
+    ['pPathAx:pPathRx1', 'pPathAy:pPathRy1', 'pPathBx:pPathRx2', 'pPathBy:pPathRy2',
+     'pTravel:pPathRTravel', 'pHoldA:pPathRHoldA', 'pHoldB:pPathRHoldB'].forEach(pair => {
+      const parts = pair.split(':');
+      const mirrorX = (mode === 'mirror' && parts[0] === 'pPathAx') || (mode === 'mirror' && parts[0] === 'pPathBx');
+      const v = Number(s[parts[0]]) || 0;
+      s[parts[1]] = mirrorX ? -v : v;
+      cfg[parts[1]] = s[parts[1]];
+    });
+    loadStyleToUI();
+    syncAllToggles();
+    applyGeometry();
+    updateCode();
+    const hint = document.getElementById('apply-hint');
+    if (hint) {
+      hint.textContent = (mode === 'mirror')
+        ? '右眼已按左眼镜像（瞳孔/眼型/遮罩/路径，斜率与水平偏移取反）✓'
+        : '右眼已整套复制成左眼（方向一致）✓';
+      setTimeout(() => { hint.textContent = ''; }, 2500);
+    }
+  }
+  document.getElementById('btn-sync-mirror').addEventListener('click', () => applySyncMode('mirror'));
+  document.getElementById('btn-sync-copy').addEventListener('click', () => applySyncMode('copy'));
+})();bindToggle('tg-pulse', 'pulse', applyAnimFlags);bindSlider('pulseAmp', 'pulseAmp', v => v + '%', applyAnimFlags);
+bindSlider('pulsePeriod', 'pulsePeriod', v => v + 'ms', applyAnimFlags);
+bindSlider('hAmp', 'hAmp', null, applyAnimFlags);
+bindSlider('vAmp', 'vAmp', null, applyAnimFlags);
+bindSlider('cyclopsScale', 'cyclopsScale', v => v + '%', applyAnimFlags);
+bindSlider('cyclopsOffX', 'cyclopsOffX', v => v + 'px', applyAnimFlags);
+bindSlider('cyclopsOffY', 'cyclopsOffY', v => v + 'px', applyAnimFlags);
+(function () {
+  const el = document.getElementById('pulseMode');
+  el.value = String(cfg.pulseMode);
+  el.addEventListener('change', () => {
+    cfg.pulseMode = Number(el.value);
+    applyAnimFlags();
+    updateCode();
+  });
+})();
+
+// 心形眼开关（每表情一套）
+(function () {
+  const btn = document.getElementById('tg-heart');
+  btn.addEventListener('click', () => {
+    const v = cfg.heart ? 0 : 1;
+    cfg.heart = v;
+    setStyleValue('heart', v);
+    syncHeartBtn();
+    applyGeometry();
+    updateCode();
+  });
+})();
+
+// 下拉框（瞳孔形状 / 眼皮模式）
+function bindSelect(id, key) {
+  const el = document.getElementById(id);
+  el.value = String(cfg[key] !== undefined ? cfg[key] : 0);
+  el.addEventListener('change', () => {
+    const v = Number(el.value);
+    setStyleValue(key, v);
+    // 从"按表情"切到具体形状时，高度如果是 0 会什么都看不到 —— 给个能看见的默认值
+    if ((key === 'lidTop' || key === 'lidBot') && cfg[key] >= 1 && cfg[key] <= 3) {
+      const hKey = key === 'lidTop' ? 'lidTopH' : 'lidBotH';
+      if (!cfg[hKey]) {
+        cfg[hKey] = 20;
+        currentStyle()[hKey] = 20;
+        const hel = document.getElementById(hKey);
+        if (hel) { hel.value = 20; document.getElementById(hKey + '-v').textContent = '20%'; }
+      }
+    }
+    applyGeometry();
+    updateCode();
+  });
+}
+bindSelect('pShape', 'pShape');
+bindSelect('lidTop', 'lidTop');
+bindSelect('lidBot', 'lidBot');
+// ★ 2026-10-22 「分开」模式下右眼有一套独立瞳孔参数，调歪了很难自己找回来。
+//   这个按钮把左眼的瞳孔（大小/偏移/形状/宽/高/圆角/心形）整组直接覆盖到右眼，右眼旧值被顶掉。
+(function () {
+  const b = document.getElementById('btn-pupil-sync');
+  if (!b) return;
+  b.addEventListener('click', () => {
+    const s = currentStyle();
+    // ★ 2026-10-26 覆盖必须是真的"整套一样"：只复制瞳孔参数时，
+    //   右眼还挂着历史镜像斜率（sTopR=+40 vs sTop=-40）、圆角/遮罩也不同，
+    //   于是瞳孔数值完全相同，看起来仍然一大一小 —— 用户以为按钮没生效。
+    //   这里连眼型、遮罩、偏移一起直接复制（不取反，覆盖 = 完全一样）。
+    const KEYS = ['eyeW', 'eyeH', 'rTop', 'rBot', 'sTop', 'sBot', 'eyeBase',
+                  'pupilSize', 'pupilX', 'pupilY', 'pShape', 'pW', 'pH', 'pRadius',
+                  'heart', 'heartLobe', 'heartGap', 'heartLobeY', 'heartTip',
+                  'offX', 'offY',
+                  'lidTop', 'lidTopW', 'lidTopH', 'lidTopX', 'lidTopY', 'lidTopRad',
+                  'lidBot', 'lidBotW', 'lidBotH', 'lidBotX', 'lidBotY', 'lidBotRad',
+                  'lidSplit'];
+    KEYS.forEach(k => {
+      s[k + 'R'] = s[k];
+      cfg[k + 'R'] = s[k];
+    });
+    // 右眼的移动路径也一起恢复成左眼那套（仍在分开模式，不退出）
+    ['pPathAx:pPathRx1', 'pPathAy:pPathRy1', 'pPathBx:pPathRx2', 'pPathBy:pPathRy2',
+     'pTravel:pPathRTravel', 'pHoldA:pPathRHoldA', 'pHoldB:pPathRHoldB'].forEach(pair => {
+      const [lk, rk] = pair.split(':');
+      s[rk] = Number(s[lk]) || 0;
+      cfg[rk] = s[rk];
+    });
+    loadStyleToUI(); syncAllToggles(); applyGeometry(); updateCode();
+    const hint = document.getElementById('apply-hint');
+    if (hint) { hint.textContent = '右眼已整套复制成左眼（眼型/遮罩/瞳孔/移动路径）✓'; setTimeout(() => { hint.textContent = ''; }, 2500); }
+  });
+})();
+
+bindSelect('mShape', 'mShape');
+bindSelect('mPulseMode', 'mPulseMode');
+bindSelect('mHole', 'mHole');
+bindSelect('eyeBase', 'eyeBase');
+bindSelect('lidTopR', 'lidTopR');
+bindSelect('lidBotR', 'lidBotR');
+
+// 瞳孔跳动开关 + 方式
+(function () {
+  const btn = document.getElementById('tg-ppulse');
+  btn.addEventListener('click', () => {
+    cfg.pPulse = cfg.pPulse ? 0 : 1;
+    currentStyle().pPulse = cfg.pPulse;
+    btn.classList.toggle('on', !!cfg.pPulse);
+    btn.textContent = cfg.pPulse ? '已开启' : '关闭';
+    applyGeometry();
+    updateCode();
+  });
+  const sel = document.getElementById('pPulseMode');
+  sel.value = String(cfg.pPulseMode);
+  sel.addEventListener('change', () => {
+    cfg.pPulseMode = Number(sel.value);
+    currentStyle().pPulseMode = cfg.pPulseMode;
+    applyGeometry();
+    updateCode();
+  });
+})();
+
+// 「启用自定义眼型」开关（默认关闭 = 完全走原库形状）
+(function () {
+  const btn = document.getElementById('tg-custom');
+  syncCustomBtn();
+  btn.addEventListener('click', () => {
+    cfg.custom = !cfg.custom;
+    currentStyle().custom = cfg.custom;
+    syncCustomBtn();
+    applyGeometry();
+    updateCode();
+  });
+})();
+
+// 「保存这个表情」：把当前 UI 上的所有参数写进该表情那一套（明确给个反馈）
+(function () {
+  document.getElementById('btn-save-mood').addEventListener('click', () => {
+    rememberStyle();
+    updateCode();
+    const hint = document.getElementById('apply-hint');
+    hint.textContent = `✓ 已保存「${moodLabel}」这一套（眼型 + 叠加状态）`;
+    setTimeout(() => hint.textContent = '', 2500);
+  });
+})();
+
+document.getElementById('btn-sync-project').addEventListener('click', () => {
+  if (!window.PROJECT_EMOTIONS) {
+    alert('没有找到项目表情同步数据。请先运行 tools\\oled_preview\\sync_project.py 生成数据文件。');
+    return;
+  }
+  if (!confirm('将从当前 main/display/roboeyes_adapter.cc 重新载入 22 套表情，并覆盖编辑器当前内容。建议先导出 JSON 备份。继续吗？')) return;
+  if (!loadProjectStyles()) {
+    alert('项目表情数据格式不正确，请重新运行 tools\\oled_preview\\sync_project.py。');
+    return;
+  }
+  initEyes();
+  if (typeof syncMoodHighlight === 'function') syncMoodHighlight();
+  updateCode();
+  const hint = document.getElementById('apply-hint');
+  if (hint) {
+    hint.textContent = `已从当前固件同步加载 ${Object.keys(cfg.styles).length} 个表情（含眼型、嘴巴和动画）✓`;
+    setTimeout(() => hint.textContent = '', 4500);
+  }
+});
+
+// 「重置成中性那套」
+(function () {
+  const btn = document.getElementById('btn-reset-mood');
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    if (cfg.mood === 0) { alert('当前就是「中性」本身，不用重置。'); return; }
+    if (!confirm('把「' + moodLabel + '」重置成「中性」现在这一套？')) return;
+    const base = cfg.styles[0] ? Object.assign({}, cfg.styles[0]) : defaultStyle();
+    cfg.styles[cfg.mood] = base;
+    loadStyleToUI(); syncAllToggles(); applyGeometry(); updateCode();
+    const hint = document.getElementById('apply-hint');
+    if (hint) { hint.textContent = `已把「${moodLabel}」重置成中性那套 ✓`; setTimeout(() => hint.textContent = '', 2500); }
+  });
+})();
+
+// 一键关掉全部表情的「垂直抖动」（很多表里历史上开了 bit7，一次清干净）
+(function () {
+  const btn = document.getElementById('btn-novflick');
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    if (!confirm('把 22 个表情的「垂直抖动」全部关掉？')) return;
+    let n = 0;
+    for (let m = 0; m <= 21; m++) {
+      const s = cfg.styles[m];
+      if (s && Number(s.vflicker)) { s.vflicker = 0; n++; }
+    }
+    cfg.vflicker = 0;
+    loadStyleToUI(); syncAllToggles(); applyAnimFlags(); updateCode();
+    const hint = document.getElementById('apply-hint');
+    if (hint) { hint.textContent = `已关掉 ${n} 个表情的垂直抖动 ✓`; setTimeout(() => hint.textContent = '', 3000); }
+  });
+})();
+
+// 「应用到所有表情」：把当前这套复制给全部 22 个表情（危险操作，先确认）
+(function () {
+  const btn = document.getElementById('btn-apply-all');
+  btn.addEventListener('click', () => {
+    if (!confirm('这会用「' + moodLabel + '」这一套覆盖掉全部 22 个表情已经调好的参数，确定吗？\n（想批量微调的话建议先用「⬇ 导出 JSON」备份）')) return;
+    rememberStyle();
+    const src = currentStyle();
+    for (let m = 0; m <= 21; m++) {
+      cfg.styles[m] = Object.assign({}, src);
+    }
+    updateCode();
+    document.getElementById('apply-hint').textContent = '已把当前参数复制到全部 22 个表情 ✓';
+    setTimeout(() => document.getElementById('apply-hint').textContent = '', 2500);
+  });
+})();
+
+// ---- 按钮 ----
+document.getElementById('btn-pause').addEventListener('click', (e) => {
+  paused = !paused;
+  e.target.textContent = paused ? '▶ 继续' : '⏸ 暂停';
+  e.target.classList.toggle('on', paused);
+});
+document.getElementById('btn-step').addEventListener('click', () => {
+  const t = performance.now();
+  if (cfg.renderer === 'caiyu') CY.update(t); else { R.setNow(t); R.draw(); }
+  render();
+});document.getElementById('btn-grid').addEventListener('click', (e) => {
+  document.getElementById('gridwrap').classList.toggle('grid');
+  e.target.classList.toggle('on');
+});
+document.getElementById('btn-png').addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.download = `oled-${cfg.w}x${cfg.h}-mood${cfg.mood}.png`;
+  a.href = screen.toDataURL('image/png');
+  a.click();
+});
+document.getElementById('btn-reset').addEventListener('click', initEyes);
+document.getElementById('btn-copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(document.getElementById('code').textContent);
+    document.getElementById('copyhint').textContent = '已复制 ✓';
+    setTimeout(() => document.getElementById('copyhint').textContent = '', 1500);
+  } catch { document.getElementById('copyhint').textContent = '复制失败，请手动选'; }
+});
+
+// ---- 生成 C++ ----
+function styleIsDefault(s) {
+  const d = defaultStyle();
+  const same = (a, b) => (String(a) === String(b)) || (a !== '' && b !== '' && !isNaN(a) && !isNaN(b) && Number(a) === Number(b));
+  return !s.custom && STYLE_KEYS.every(k => same(s[k], d[k]));
+}
+function updateCode() {
+  rememberStyle();
+  saveStyles();
+  const lines = [];
+  lines.push('// ===== 1) 全局参数：贴到 RoboEyesAdapter::Begin()（eyes_ptr 创建之后）=====');
+  lines.push(`eyes_ptr->setBorderradius(${cfg.radius}, ${cfg.radius});`);
+  lines.push(`eyes_ptr->setSpacebetween(${cfg.space});`);
+  lines.push(`eyes_ptr->setIdleMode(${cfg.idle ? 'true' : 'false'}, ${cfg.idleI}, ${cfg.idleV});`
+    + '   // 空闲漂移：间隔 s, 随机 ±s');
+  lines.push(`eyes_ptr->setAutoblinker(${cfg.blink ? 'true' : 'false'}, ${cfg.blinkI}, ${cfg.blinkV});`
+    + ' // 自动眨眼');
+  if (cfg.curious) lines.push('eyes_ptr->setCuriosity(true);');
+  if (cfg.cyclops) lines.push('eyes_ptr->setCyclops(true);');
+  if (cfg.pulse) {
+    lines.push(`eyes_ptr->setSizePulse(true, ${cfg.pulseAmp}, ${cfg.pulsePeriod}, ${cfg.pulseMode});`
+      + ' // 尺寸跳动（0=宽高一起 1=只高 2=只宽）');
+  }
+  lines.push(`eyes_ptr->setPupilPath(${cfg.pMove ? 'true' : 'false'}, ${cfg.pPathAx}, ${cfg.pPathAy}, ${cfg.pPathBx}, ${cfg.pPathBy}, ${cfg.pTravel}, ${cfg.pHoldA}, ${cfg.pHoldB});`
+    + ' // 瞳孔两点往返：A/B 偏移（眼宽/眼高 %）、单程用时、A/B 停顿 ms；绘制时限制在眼眶内');
+  lines.push(`eyes_ptr->setPupilPathR(${cfg.pPathSplit ? 'true' : 'false'}, ${cfg.pPathRx1}, ${cfg.pPathRy1}, ${cfg.pPathRx2}, ${cfg.pPathRy2}, ${cfg.pPathRTravel}, ${cfg.pPathRHoldA}, ${cfg.pPathRHoldB});`
+    + ' // 右眼单独走自己的两点（需左右分开）');
+  lines.push('');
+
+  const rows = [];
+  const eyeSpec = (e, wFallback) => `{ ${e.w || wFallback}, ${e.h || wFallback}, ${e.rTop}, ${e.rBot},`
+    + ` ${e.sTop}, ${e.sBot}, ${e.pupilSize}, ${e.pupilX}, ${e.pupilY},`
+    + ` ${e.pShape}, ${e.pW}, ${e.pH}, ${e.pRadius},`
+    + ` ${e.heart}, ${e.heartLobe}, ${e.heartGap}, ${e.heartLobeY}, ${e.heartTip} }`;
+  for (let m = 0; m <= 21; m++) {
+    const s = cfg.styles[m];
+    if (!s || styleIsDefault(s)) continue;
+    const L = eyeSpec({ w: s.eyeW, h: s.eyeH, rTop: s.rTop, rBot: s.rBot, sTop: s.sTop, sBot: s.sBot,
+      pupilSize: s.pupilSize, pupilX: s.pupilX, pupilY: s.pupilY, pShape: s.pShape, pW: s.pW, pH: s.pH,
+      pRadius: s.pRadius, heart: s.heart, heartLobe: s.heartLobe, heartGap: s.heartGap,
+      heartLobeY: s.heartLobeY, heartTip: s.heartTip }, 36);
+    // ★ 2026-10-22 同步模式（eyeSplit=0）时右眼 EyeSpec 必须整块写 0：
+    // ★ 2026-10-22 同步模式下右眼不是简单写 0！
+    //   「对称/镜像」的语义是"右眼 = 左眼，但上下斜率取反"。
+    //   以前这里直接写全 0，固件里 `rSet` 为假 → 库让右眼直接复用左眼参数，
+    //   镜像的负斜率一起丢了 —— 网页上看着是"对称"，烧进设备却变成"复制"。
+    //   现在：同步模式下把左眼整套参数抄给右眼，只把斜率按镜像规则取反。
+    const mirrorMode = (s.syncMode !== 'copy');
+    const rSpecFromL = () => eyeSpec({
+      w: s.eyeW, h: s.eyeH, rTop: s.rTop, rBot: s.rBot,
+      sTop: mirrorMode ? -Number(s.sTop || 0) : Number(s.sTop || 0),
+      sBot: mirrorMode ? -Number(s.sBot || 0) : Number(s.sBot || 0),
+      pupilSize: s.pupilSize, pupilX: s.pupilX, pupilY: s.pupilY, pShape: s.pShape,
+      pW: s.pW, pH: s.pH, pRadius: s.pRadius, heart: s.heart, heartLobe: s.heartLobe,
+      heartGap: s.heartGap, heartLobeY: s.heartLobeY, heartTip: s.heartTip
+    }, s.eyeW);
+    const Rr = Number(s.eyeSplit)
+      ? eyeSpec({ w: s.eyeWR, h: s.eyeHR, rTop: s.rTopR, rBot: s.rBotR, sTop: s.sTopR, sBot: s.sBotR,
+        pupilSize: s.pupilSizeR, pupilX: s.pupilXR, pupilY: s.pupilYR, pShape: s.pShapeR,
+        pW: s.pWR, pH: s.pHR, pRadius: s.pRadiusR, heart: s.heartR, heartLobe: s.heartLobeR,
+        heartGap: s.heartGapR, heartLobeY: s.heartLobeYR, heartTip: s.heartTipR }, s.eyeW)
+      : rSpecFromL();
+    rows.push(`    { ${MOOD_CONST[m]},`);
+    rows.push(`      ${L},`);
+    rows.push(`      {${s.lidTop}, ${s.lidTopW}, ${s.lidTopH}, ${s.lidTopX}, ${s.lidTopY}, ${s.lidTopRad} },`);
+    rows.push(`      {${s.lidBot}, ${s.lidBotW}, ${s.lidBotH}, ${s.lidBotX}, ${s.lidBotY}, ${s.lidBotRad} },`);
+    rows.push(`      ${s.eyeSplit},`);
+    rows.push(`      ${Rr},`);
+    rows.push(`      ${s.lidSplit},`);
+    rows.push(`      {${s.lidTopR}, ${s.lidTopWR}, ${s.lidTopHR}, ${s.lidTopXR}, ${s.lidTopYR}, ${s.lidTopRadR} },`);
+    rows.push(`      {${s.lidBotR}, ${s.lidBotWR}, ${s.lidBotHR}, ${s.lidBotXR}, ${s.lidBotYR}, ${s.lidBotRadR} },`);
+    rows.push(`      ${s.pPulse}, ${s.pPulseAmp}, ${s.pPulseMode}, ${s.pPulsePeriod}, ${s.sleepZ} },`);
+  }
+
+  if (rows.length === 0) {
+    lines.push('// 目前没有任何表情单独调过（全部走原库默认外观）');
+    lines.push('static const MoodEyeStyle kEyeStyles[] = {');
+    lines.push('    { 255,');
+    lines.push('      { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 25, 20, 25, 50 },');
+    lines.push('      { 255, 100, 0, 0, -50, 0 }, { 255, 100, 0, 0, 50, 0 },');
+    lines.push('      0,');
+    lines.push('      { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 25, 20, 25, 50 },');
+    lines.push('      0,');
+    lines.push('      { 255, 100, 0, 0, -50, 0 }, { 255, 100, 0, 0, 50, 0 },');
+    lines.push('      0, 25, 0, 900, 1 },');
+    lines.push('};');
+    lines.push('static const MoodPupilMotion kMoodPupilMotions[] = {');
+    lines.push('    { 255, 0, 0, 0, 0, 0, 600, 600, 600, 0, 0, 0, 0, 0, 600, 600, 600 },');
+    lines.push('};');
+    lines.push('static const MoodAnimStyle kMoodStates[] = {');
+    lines.push('    { 255, 0x0000, 3, 4, 1, 3, 20, 5, 20, 0, 1200, 1, 140, 0, 0 },');
+    lines.push('};');
+  } else {
+    lines.push('// ===== 2) 每个表情单独的眼型 =====');
+    lines.push('// 把下面这一整段，替换 roboeyes_adapter.cc 里的 kEyeStyles / kMoodStates 两张表。');
+    lines.push('// 结构体 MoodEyeStyle / MoodAnimStyle 和 ApplyMoodEyeStyle() 已经在那个文件里，不用动。');
+    lines.push('static const MoodEyeStyle kEyeStyles[] = {');
+    lines.push(...rows);
+    lines.push('};');
+    lines.push('');
+    lines.push('// ===== 2b) 每个表情单独的瞳孔两点往返（默认关闭）=====');
+    lines.push('// 把下面这一整段替换 roboeyes_adapter.cc 里的 kMoodPupilMotions 表。');
+    lines.push('static const MoodPupilMotion kMoodPupilMotions[] = {');
+    const pupilMotionRows = [];
+    for (let m = 0; m <= 21; m++) {
+      const s = cfg.styles[m];
+      if (!s || !Number(s.pMove)) continue;
+      pupilMotionRows.push(`    { ${MOOD_CONST[m]}, 1, ${s.pPathAx}, ${s.pPathAy}, ${s.pPathBx}, ${s.pPathBy},`
+        + ` ${s.pTravel}, ${s.pHoldA}, ${s.pHoldB}, ${Number(s.pPathSplit) ? 1 : 0},`
+        + ` ${s.pPathRx1}, ${s.pPathRy1}, ${s.pPathRx2}, ${s.pPathRy2},`
+        + ` ${s.pPathRTravel}, ${s.pPathRHoldA}, ${s.pPathRHoldB} },`);
+    }
+    lines.push(...(pupilMotionRows.length ? pupilMotionRows : ['    { 255, 0, 0, 0, 0, 0, 600, 600, 600, 0, 0, 0, 0, 0, 600, 600, 600 },']));
+    lines.push('};');
+    lines.push('');
+    lines.push('// ===== 3) 每个表情单独的叠加状态（漂移/泪/汗/抖动/脉动/好奇/独眼）=====');
+    lines.push('// flags 位：bit0 眨眼 bit1 漂移 bit2 好奇 bit3 独眼 bit4 汗 bit5 泪');
+    lines.push('//           bit6 水平抖动 bit7 垂直抖动 bit8 尺寸跳动');
+    lines.push('static const MoodAnimStyle kMoodStates[] = {');
+    const stateRows = [];
+    for (let m = 0; m <= 21; m++) {
+      const s = cfg.styles[m];
+      if (!s) continue;
+      let flags = 0;
+      if (Number(s.blink))    flags |= 1 << 0;
+      if (Number(s.idle))     flags |= 1 << 1;
+      if (Number(s.curious))  flags |= 1 << 2;
+      if (Number(s.cyclops))  flags |= 1 << 3;
+      if (Number(s.sweat))    flags |= 1 << 4;
+      if (Number(s.tear))     flags |= 1 << 5;
+      if (Number(s.hflicker)) flags |= 1 << 6;
+      if (Number(s.vflicker)) flags |= 1 << 7;
+      if (Number(s.pulse))    flags |= 1 << 8;
+      if (Number(s.lovingDeco)) flags |= 1 << 9;
+      const def = defaultStyle();
+      const flagBits = (o) => (Number(o.blink) ? 1 << 0 : 0) | (Number(o.idle) ? 1 << 1 : 0)
+        | (Number(o.curious) ? 1 << 2 : 0) | (Number(o.cyclops) ? 1 << 3 : 0)
+        | (Number(o.sweat) ? 1 << 4 : 0) | (Number(o.tear) ? 1 << 5 : 0)
+        | (Number(o.hflicker) ? 1 << 6 : 0) | (Number(o.vflicker) ? 1 << 7 : 0)
+        | (Number(o.pulse) ? 1 << 8 : 0) | (Number(o.lovingDeco) ? 1 << 9 : 0);
+      const sameAsDefault = flags === flagBits(def)
+        && Number(s.blinkI) === def.blinkI && Number(s.blinkV) === def.blinkV
+        && Number(s.idleI) === def.idleI && Number(s.idleV) === def.idleV
+        && Number(s.hAmp) === def.hAmp && Number(s.vAmp) === def.vAmp
+        && Number(s.pulseAmp) === def.pulseAmp && Number(s.pulsePeriod) === def.pulsePeriod
+        && Number(s.pulseMode) === def.pulseMode && Number(s.sleepZ) === def.sleepZ
+        && Number(s.cyclopsScale) === def.cyclopsScale
+        && Number(s.cyclopsOffX) === def.cyclopsOffX && Number(s.cyclopsOffY) === def.cyclopsOffY;
+      if (sameAsDefault) continue;
+      stateRows.push(`    { ${MOOD_CONST[m]}, 0x${flags.toString(16).toUpperCase().padStart(4, '0')},`
+        + ` ${s.blinkI}, ${s.blinkV}, ${s.idleI}, ${s.idleV}, ${s.hAmp}, ${s.vAmp},`
+        + ` ${s.pulseAmp}, ${s.pulseMode}, ${s.pulsePeriod}, ${s.sleepZ},`
+        + ` ${s.cyclopsScale}, ${s.cyclopsOffX}, ${s.cyclopsOffY} },`);
+    }
+    if (stateRows.length === 0) {
+      lines.push('    { 255, 0x0000, 3, 4, 1, 3, 20, 5, 20, 0, 1200, 1, 140, 0, 0 },');
+    } else {
+      lines.push(...stateRows);
+    }
+    lines.push('};');
+
+    // ★ 2026-10-22 眼球位置偏移 + 嘴巴（两张独立小表，不动上面的表结构）
+    lines.push('');
+    lines.push('// ===== 4) 眼球位置偏移（说话表情要把眼球往上挪，给嘴腾地方）=====');
+    lines.push('static const MoodOffset kMoodOffsets[] = {');
+    for (let m = 0; m <= 21; m++) {
+      const s = cfg.styles[m];
+      if (!s) continue;
+      lines.push(`    { ${MOOD_CONST[m]}, ${s.offX | 0}, ${s.offY | 0}, ${s.offXR | 0}, ${s.offYR | 0} },`);
+    }
+    lines.push('};');
+    lines.push('');
+    lines.push('');
+    lines.push('// ===== 5) 眼球基础形状（0=矩形 1=椭圆 2=正圆 3=三角尖上 4=三角尖下 5=菱形）=====');
+    lines.push('static const MoodEyeBase kMoodEyeBases[] = {');
+    for (let m = 0; m <= 21; m++) {
+      const s = cfg.styles[m];
+      if (!s) continue;
+      lines.push(`    { ${MOOD_CONST[m]}, ${s.eyeBase | 0}, ${s.eyeBaseR | 0} },`);
+    }
+    lines.push('};');
+    lines.push('');
+    lines.push('// ===== 6) 嘴巴 =====');
+    lines.push('// shape: 0=关 1=矩形 2=椭圆 3=上半圆 4=下半圆 5=三角尖朝上 6=三角尖朝下 7=正圆');
+    lines.push('static const MoodMouth kMoodMouths[] = {');
+    for (let m = 0; m <= 21; m++) {
+      const s = cfg.styles[m];
+      if (!s) continue;
+      lines.push(`    { ${MOOD_CONST[m]}, ${s.mShape | 0}, ${s.mW | 0}, ${s.mH | 0},`
+        + ` ${s.mX | 0}, ${s.mY | 0}, ${s.mRad | 0}, ${s.mPulse | 0}, ${s.mPulseAmp | 0}, ${s.mPulseMode | 0}, ${s.mPulsePeriod | 0},`
+        + ` ${s.mHole | 0}, ${s.mHoleW | 0}, ${s.mHoleH | 0}, ${s.mHoleX | 0}, ${s.mHoleY | 0}, ${s.mHoleRad | 0} },`);
+    }
+    lines.push('};');
+  }
+  lines.push('// 表情对照：');
+  lines.push(`//   默认表情 = ${moodLabel}（setMood(${cfg.mood})）`);
+  if (cfg.w !== 128 || cfg.h !== 64) {
+    lines.push('// ⚠ 你的屏幕不是 128x64，需要先 begin() 让库知道尺寸：');
+    lines.push(`// eyes_ptr->begin(${cfg.w}, ${cfg.h}, ${cfg.fps});`);
+  }
+  document.getElementById('code').textContent = lines.join('\n');
+}
+
+// ---- 渲染器切换：RoboEyes / caiyu ----
+document.getElementById('renderer').addEventListener('change', (e) => {
+  cfg.renderer = e.target.value;
+  const isCaiyu = (cfg.renderer === 'caiyu');
+  document.querySelectorAll('.rbonly').forEach(el => el.classList.toggle('hide', isCaiyu));
+  document.querySelectorAll('.caiyuonly').forEach(el => el.classList.toggle('hide', !isCaiyu));
+  if (isCaiyu) {
+    CY.init(cfg.w, cfg.h);
+    CY.setRandomBlink(cfg.blink);
+    CY.setRandomLook(cfg.idle);
+    CY.setExpression(MOOD_TO_CAIYU[cfg.mood] || 'normal');
+  }
+  render();
+});
+
+// ---- 参数分组 Tab：右侧只显示当前组，左侧画布固定不动，改参数时始终能看到眼睛 ----
+(function () {
+  const btns = [...document.querySelectorAll('[data-tab-btn]')];
+  function showTab(tab) {
+    document.querySelectorAll('[data-tab]').forEach(el => {
+      const tabs = el.dataset.tab.split(/\s+/);
+      el.classList.toggle('tabhidden', tabs.indexOf(tab) < 0);
+    });
+    btns.forEach(b => b.classList.toggle('on', b.dataset.tabBtn === tab));
+  }
+  btns.forEach(b => b.addEventListener('click', () => showTab(b.dataset.tabBtn)));
+  showTab('eye');
+})();
+
+// ★ 2026-10-21 先把上次保存的数据读回来，再初始化（顺序不能反：
+//   initEyes/updateCode 里会 saveStyles()，如果先跑就会把空状态覆盖掉存档）
+const __restored = loadStyles();
+const __projectLoaded = !__restored && loadProjectStyles();
+initEyes();
+if (typeof syncMoodHighlight === 'function') syncMoodHighlight();
+updateCode();
+rafId = requestAnimationFrame(loop);
+(function () {
+  if (!__restored && !__projectLoaded) return;
+  const n = Object.keys(cfg.styles).length;
+  loadStyleToUI(); syncAllToggles(); applyGeometry(); updateCode();
+  const hint = document.getElementById('apply-hint');
+  if (hint) {
+    hint.textContent = __projectLoaded
+      ? `已从当前固件同步加载 ${n} 个表情（含眼型、嘴巴和动画）✓`
+      : `已恢复上次保存的 ${n} 个表情 ✓`;
+    setTimeout(() => hint.textContent = '', 4500);
+  }
+})();
+
+// ---- 导出 / 导入 JSON（防止再丢一次）----
+(function () {
+  const exp = document.getElementById('btn-export');
+  if (exp) exp.addEventListener('click', () => {
+    const blob = new Blob([window.exportStyles()], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'oled-eye-styles.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+  const imp = document.getElementById('btn-import');
+  const file = document.getElementById('file-import');
+  if (imp && file) {
+    imp.addEventListener('click', () => file.click());
+    file.addEventListener('change', () => {
+      const f = file.files && file.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => {
+        try {
+          window.importStyles(String(r.result));
+          const hint = document.getElementById('apply-hint');
+          if (hint) { hint.textContent = '导入成功 ✓'; setTimeout(() => hint.textContent = '', 2500); }
+        } catch (err) {
+          alert('导入失败：' + err.message);
+        }
+      };
+      r.readAsText(f);
+      file.value = '';
+    });
+  }
+  // ★ 2026-11-29 「复制给 AI 用」：把"说明 + 完整 JSON（含生成好的 C++）"一次拷到剪贴板，
+  //   粉丝直接粘给 AI 就能让它改 roboeyes_adapter.cc；剪贴板不可用（file:// 某些浏览器）时退化为下载 txt。
+  const aiBtn = document.getElementById('btn-ai');
+  if (aiBtn) aiBtn.addEventListener('click', () => {
+    const head = '下面是我用 OLED 表情编辑器调好的一套 RoboEyes 表情（JSON 里带说明和生成好的 C++）。\n'
+      + '请帮我落到固件里：_meta.target_file 是目标文件，cpp 字段是可以直接替换的 C++ 片段'
+      + '（第一段贴进 RoboEyesAdapter::Begin()，其余替换同名表）。\n'
+      + '如果要微调外观，改 styles 里对应表情的参数，再按同样的表格式重写 C++。\n\n';
+    const full = JSON.parse(window.exportStyles());
+    // 精简：只带 _meta + 生成好的 C++（styles 是逐表情原始参数，体积大，微调时才需要）
+    delete full.styles;
+    delete full.mood;
+    full._note = '这是精简版，只含目标文件信息和已生成好的 C++。若要微调外观参数，'
+      + '请让用户再用「⬇ 导出 JSON（备份）」导一份带 styles 的给你。';
+    const text = head + JSON.stringify(full, null, 2);
+    const done = (msg) => {
+      const h = document.getElementById('apply-hint');
+      if (h) { h.textContent = msg; setTimeout(() => { h.textContent = ''; }, 4000); }
+    };
+    const fallback = () => {
+      const blob = new Blob([text], { type: 'text/plain' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = '给AI的表情参数.txt';
+      a.click();
+      URL.revokeObjectURL(a.href);
+      done('已下载「给AI的表情参数.txt」，把它整段发给 AI 即可 ✓');
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text)
+        .then(() => done('已复制（说明 + JSON），直接粘给 AI ✓'))
+        .catch(fallback);
+    } else {
+      fallback();
+    }
+  });
+})();
+</script>
+</body>
+</html>
