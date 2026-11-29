@@ -1,7 +1,8 @@
 # OLED 表情预览 / 调参器
 
 > **这是一个独立小工具**：已经从固件仓库里抽出来，不依赖任何工程 —— 双击 `打开编辑器.bat`（或 `index.html`）就能用。
-> 做好表情后点「🤖 复制给 AI 用」，把内容丢给 AI，让它按 `_meta` 落到固件的 `main/display/roboeyes_adapter.cc`。
+> 做好表情后点「🤖 复制给 AI 用」，得到的是一份**完整任务书**（目的 + 要改的文件 + 板型定位 + 验收标准 + 现成 C++），
+> 粉丝只要把开头那行项目路径填上、整段粘给 AI 即可，不用自己组织语言。
 > `sync_project.py` / `build_preview.py` 是维护脚本，需要传固件仓库路径（例如 `python sync_project.py E:\music_dj_idf6`），粉丝用不到。
 > 造好的博主表情包已打包成 `blogger_emotions.js`（22 套），点「📂 载入一套表情 → 🅰 博主原版」就能随时恢复。
 >
@@ -143,10 +144,12 @@ python sync_project.py <固件仓库根目录>
 ## 给粉丝用：不用会编译，把 JSON 丢给 AI 就行
 
 1. 双击 `index.html`，把 22 个表情调成你想要的样子（左侧实时预览就是固件的真实画面）。
-2. 点 **🤖 复制给 AI 用**（或先 **⬇ 导出 JSON** 得到 `oled-eye-styles.json`）。
-3. 把复制到的内容 / 导出的 JSON **整段发给 AI**（Claude / GPT / Copilot 都行），附一句：
-   > 请把 `_meta.target_file` 里对应的表情表替换成 `cpp` 字段里的内容；`styles` 是逐表情原始参数，要微调就改它再翻译成 C++。
-4. AI 会给出改好的 `main/display/roboeyes_adapter.cc` 片段，替换进工程后**重新编译烧录**。
+2. 点 **🤖 复制给 AI 用**，得到的文本第一行是项目路径占位符 —— 能读文件的 AI 就换成真实路径，纯聊天的可以不填。
+3. 把复制到的内容**整段发给 AI**，不用再加任何解释：任务书里已经写明目的（整套替换 22 个表情）、
+   要改哪个文件、板型从 `sdkconfig` 的 `CONFIG_BOARD_TYPE_*` 确认、不许动什么、以及用 `idf.py build` 验收。
+4. AI 会改好 `main/display/roboeyes_adapter.cc`（或给你可整段替换的片段），替换进工程后**重新编译烧录**。
+
+要微调外观再发一次时，用 **⬇ 导出 JSON** 导一份带 `styles` 的（逐表情原始参数），一起贴给 AI。
 
 导出的 JSON 里已经自带了 AI 需要的全部信息，不用它猜格式：
 

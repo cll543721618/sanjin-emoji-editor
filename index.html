@@ -1947,21 +1947,71 @@ rafId = requestAnimationFrame(loop);
       file.value = '';
     });
   }
-  // ★ 2026-11-29 「复制给 AI 用」：把"说明 + 完整 JSON（含生成好的 C++）"一次拷到剪贴板，
-  //   粉丝直接粘给 AI 就能让它改 roboeyes_adapter.cc；剪贴板不可用（file:// 某些浏览器）时退化为下载 txt。
-  const aiBtn = document.getElementById('btn-ai');
-  if (aiBtn) aiBtn.addEventListener('click', () => {
-    const head = '下面是我用 OLED 表情编辑器调好的一套 RoboEyes 表情（JSON 里带说明和生成好的 C++）。\n'
-      + '请帮我落到固件里：_meta.target_file 是目标文件，cpp 字段是可以直接替换的 C++ 片段'
-      + '（第一段贴进 RoboEyesAdapter::Begin()，其余替换同名表）。\n'
-      + '如果要微调外观，改 styles 里对应表情的参数，再按同样的表格式重写 C++。\n\n';
+  // ★ 2026-11-29 「复制给 AI 用」：把"完整任务书 + 生成的 C++"一次拷到剪贴板，
+  //   粉丝连说明都不用写，粘过去 AI 就知道改哪个文件、改哪儿、怎么验收。
+  //   剪贴板不可用（file:// 某些浏览器）时退化为下载 txt。
+  // ---- 给 AI 的任务书（buildAiPrompt 方便调试时直接取文本）----
+  window.buildAiPrompt = () => {
     const full = JSON.parse(window.exportStyles());
     // 精简：只带 _meta + 生成好的 C++（styles 是逐表情原始参数，体积大，微调时才需要）
     delete full.styles;
     delete full.mood;
     full._note = '这是精简版，只含目标文件信息和已生成好的 C++。若要微调外观参数，'
       + '请让用户再用「⬇ 导出 JSON（备份）」导一份带 styles 的给你。';
-    const text = head + JSON.stringify(full, null, 2);
+
+    const brief = [
+      '【任务】',
+      '把下面这套已经调好的 22 个 OLED 表情（FluxGarage RoboEyes / 128×64）整套替换进我的小智 ESP32 固件里。',
+      '不是新增一套，是替换原有的 22 个表情：眼型、瞳孔、遮罩、嘴巴、叠加动画全部以我给的数据为准。',
+      '',
+      '【项目路径】把下面尖括号换成我的固件项目文件夹，再整段发给你：',
+      '<在这里填固件项目根目录，例如 E:\\xiaozhi-esp32 或 D:\\music_dj>',
+      '',
+      '【参照：作者那边的固件项目长这样】',
+      '作者的项目在 E:\\music_dj_idf6（四足）/ E:\\music_dj_xiaogou（小狗），结构仅供你对照，不要访问这两个路径：',
+      '  <项目根>/',
+      '    sdkconfig                        ← 板型在这里：CONFIG_BOARD_TYPE_SANJIN_SIZU=y 这类',
+      '    main/display/roboeyes_adapter.cc  ← 22 个表情的表（本次要改的就是它）',
+      '    main/display/roboeyes_adapter.h',
+      '    main/third_party/roboeyes/src/FluxGarage_RoboEyes.h',
+      '    main/boards/sanjin-sizu/         ← 板级：OLED 初始化、触摸、舵机…',
+      '    main/application.cc              ← SetEmotion() 的调用点',
+      '',
+      '【只看这几个文件，不要全项目搜索】',
+      '1. main/display/roboeyes_adapter.cc   ← 主目标：22 个表情的状态/偏移/眼球/嘴巴表 + 动画表都在这里',
+      '2. main/display/roboeyes_adapter.h    ← 只在结构体字段或函数签名需要跟着改时才看',
+      '3. main/third_party/roboeyes/src/FluxGarage_RoboEyes.h ← 表情库本体，正常不需要改',
+      '4. main/boards/<你的板型>/            ← 板级代码：只看有没有地方直接改表情参数',
+      '5. main/application.cc               ← 只在确认 SetEmotion() 调用点时瞄一眼',
+      '',
+      '【板型怎么定位】',
+      '项目根目录的 sdkconfig 里搜 CONFIG_BOARD_TYPE_，命中的那一项就是板型（例如 CONFIG_BOARD_TYPE_SANJIN_SIZU=y）；',
+      '对应的板级目录就是 main/boards/ 下的同名文件夹（作者这边是三金 SJ 系列板）。',
+      '',
+      '【具体做什么】',
+      '1. 打开 main/display/roboeyes_adapter.cc。',
+      '2. 下面 cpp 的第一段（注释写着「贴进 Begin()」）放到 eyes_ptr 创建之后；项目里已有同类配置就整体替换，别重复定义。',
+      '3. 其余各段按注释里的表名整段替换同名表；表里没出现的表情沿用默认值。',
+      '4. 只动表情相关的代码：不要改字体、图片、分区表、sdkconfig，也不要动舵机/语音/网络逻辑。',
+      '5. 改完用 ESP-IDF 编译验证：idf.py build，必须 0 error 且不引入新 warning。',
+      '',
+      '【对不上怎么办】',
+      '- 项目里的表结构字段名/数量和我给的不一样 → 以项目现有结构为准，把我的数值搬进去，不要硬贴。',
+      '- 找不到 main/display/roboeyes_adapter.cc → 说明这个项目用的是别的表情实现，先把找到的 OLED 表情相关文件路径列出来问我，再动手。',
+      '- 项目路径没填 → 直接问我固件项目根目录在哪，别问别的。',
+      '',
+      '【下面 JSON 里是什么】',
+      '_meta = 目标文件、类名、22 个表情索引表；cpp = 已生成好的 C++（可直接替换）；',
+      '如果另外带了 styles，那是逐表情原始参数（px / % / ms），要微调外观就改它再重新生成 C++。',
+      '',
+      '【数据开始，下面是完整 JSON】'
+    ].join('\n');
+    return brief + '\n' + JSON.stringify(full, null, 2);
+  };
+
+  const aiBtn = document.getElementById('btn-ai');
+  if (aiBtn) aiBtn.addEventListener('click', () => {
+    const text = window.buildAiPrompt();
     const done = (msg) => {
       const h = document.getElementById('apply-hint');
       if (h) { h.textContent = msg; setTimeout(() => { h.textContent = ''; }, 4000); }
@@ -1977,7 +2027,7 @@ rafId = requestAnimationFrame(loop);
     };
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text)
-        .then(() => done('已复制（说明 + JSON），直接粘给 AI ✓'))
+        .then(() => done('已复制（完整任务书 + C++），直接粘给 AI ✓'))
         .catch(fallback);
     } else {
       fallback();
