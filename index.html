@@ -681,7 +681,9 @@ function primitiveStyle(){
   s.pupilSizeR = 0; s.pWR = 0; s.pHR = 0; s.pRadiusR = 0; s.pShapeR = 0;
   s.offX = 0; s.offY = 0; s.offXR = 0; s.offYR = 0;
   s.blink = 1; s.blinkI = 3; s.blinkV = 4;  // 保留原库眨眼
-  s.idle = 1; s.idleI = 1; s.idleV = 3;     // 保留原库空闲漂移
+  // ★ 2026-11-29 空闲漂移必须关：它会让眼球不停往四处看，看起来就是"偏移明明是 0、瞳孔却不在中间"。
+  //   想看它乱看，自己在「叠加状态」里打开「空闲漂移」。
+  s.idle = 0; s.idleI = 1; s.idleV = 3;
   s.curious = 0; s.cyclops = 0; s.sweat = 0; s.tear = 0;
   s.hflicker = 0; s.vflicker = 0; s.lovingDeco = 0;
   s.pulse = 0; s.pMove = 0; s.pPathSplit = 0;
@@ -1629,10 +1631,19 @@ document.getElementById('btn-sync-project').addEventListener('click', () => {
   const btn = document.getElementById('btn-primitive');
   if (!btn) return;
   btn.addEventListener('click', () => {
-    if (!confirm('会把全部 22 个表情都重置成「纯矩形眼球 + 无遮罩 + 无叠加」（只保留眨眼和空闲漂移），从零开始捏。\n'
+    if (!confirm('会把全部 22 个表情都重置成「纯矩形眼球（40×40、直角、无遮罩、无叠加）」，'
+      + '只保留自动眨眼，瞳孔固定居中。从零开始捏。\n'
       + '想找回固件里那套原表情，点「↻ 同步项目当前表情」。\n\n继续吗？')) return;
     for (let m = 0; m <= 21; m++) cfg.styles[m] = primitiveStyle();
     cfg.mood = 0;
+    cfg.radius = 0;   // ★ 原始眼球：边框圆角也归零，才是真正的直角矩形（想做圆角自己拖）
+    // 同步"圆角"滑块显示（applyGeometry 只吃 cfg，不会自己回写控件）
+    {
+      const rs = document.getElementById('radius');
+      const rv = document.getElementById('radius-v');
+      if (rs) rs.value = 0;
+      if (rv) rv.textContent = '0';
+    }
     saveStyles();
     loadStyleToUI(); syncAllToggles(); applyGeometry(); updateCode();
     const h = document.getElementById('apply-hint');
