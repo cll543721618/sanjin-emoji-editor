@@ -98,6 +98,7 @@
         <button id="btn-save-mood">💾 保存这个表情</button>
         <button id="btn-reset-mood">↺ 重置成「中性」那套</button>
         <button id="btn-apply-all">📋 把当前这套应用到全部 22 个表情</button>
+        <button id="btn-primitive">🧱 全部重置成原始眼球</button>
         <button id="btn-sync-project">↻ 同步项目当前表情</button>
         <button id="btn-export">⬇ 导出 JSON（备份）</button>
         <button id="btn-import">⬆ 导入 JSON</button>
@@ -661,6 +662,32 @@ function defaultStyle(){
            hflicker:0, vflicker:0, hAmp:20, vAmp:5, lovingDeco:0,
            pulse:0, pulseAmp:20, pulsePeriod:1200, pulseMode:0,
            sleepZ:1 };
+}
+// ★ 2026-11-29「从原始眼球开始」：把表情恢复成最朴素的状态 ——
+//   纯矩形眼球、无遮罩、无斜率、无叠加、嘴巴关闭，只保留原库自带的眨眼 + 空闲漂移（否则像死图）。
+//   粉丝先点「全部重置成原始眼球」，就能从零开始捏自己的表情，不会被作者调好的那套干扰。
+function primitiveStyle(){
+  const s = defaultStyle();
+  s.eyeW = 40; s.eyeH = 33; s.eyeWR = 40; s.eyeHR = 33;
+  s.rTop = 0; s.rBot = 0; s.sTop = 0; s.sBot = 0;
+  s.rTopR = 0; s.rBotR = 0; s.sTopR = 0; s.sBotR = 0;
+  s.custom = false;                        // 不启用「自定义眼型主体」
+  s.eyeBase = 0; s.eyeBaseR = 0;           // 0=矩形（想要椭圆/正圆，自己在下拉里选）
+  s.heart = 0; s.heartR = 0;
+  s.lidTop = 0; s.lidBot = 0; s.lidTopR = 0; s.lidBotR = 0;   // 0 = 不加遮罩
+  s.lidSplit = 0;
+  s.mShape = 0; s.mHole = 0;               // 嘴巴关闭
+  s.pupilSize = 0; s.pW = 0; s.pH = 0; s.pRadius = 0; s.pShape = 0;   // 0 = 原库默认瞳孔
+  s.pupilSizeR = 0; s.pWR = 0; s.pHR = 0; s.pRadiusR = 0; s.pShapeR = 0;
+  s.offX = 0; s.offY = 0; s.offXR = 0; s.offYR = 0;
+  s.blink = 1; s.blinkI = 3; s.blinkV = 4;  // 保留原库眨眼
+  s.idle = 1; s.idleI = 1; s.idleV = 3;     // 保留原库空闲漂移
+  s.curious = 0; s.cyclops = 0; s.sweat = 0; s.tear = 0;
+  s.hflicker = 0; s.vflicker = 0; s.lovingDeco = 0;
+  s.pulse = 0; s.pMove = 0; s.pPathSplit = 0;
+  s.sleepZ = 0;
+  s.eyeSplit = 0; s.syncMode = 'mirror';
+  return s;
 }
 function currentStyle(){
   if (!cfg.styles[cfg.mood]) {
@@ -1594,6 +1621,25 @@ document.getElementById('btn-sync-project').addEventListener('click', () => {
     updateCode();
     document.getElementById('apply-hint').textContent = '已把当前参数复制到全部 22 个表情 ✓';
     setTimeout(() => document.getElementById('apply-hint').textContent = '', 2500);
+  });
+})();
+
+// ★ 2026-11-29 全部重置成「原始眼球」：纯矩形、无遮罩、无叠加，从零开始捏
+(function () {
+  const btn = document.getElementById('btn-primitive');
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    if (!confirm('会把全部 22 个表情都重置成「纯矩形眼球 + 无遮罩 + 无叠加」（只保留眨眼和空闲漂移），从零开始捏。\n'
+      + '想找回固件里那套原表情，点「↻ 同步项目当前表情」。\n\n继续吗？')) return;
+    for (let m = 0; m <= 21; m++) cfg.styles[m] = primitiveStyle();
+    cfg.mood = 0;
+    saveStyles();
+    loadStyleToUI(); syncAllToggles(); applyGeometry(); updateCode();
+    const h = document.getElementById('apply-hint');
+    if (h) {
+      h.textContent = '已把全部 22 个表情重置成原始眼球 ✓（想找回固件那套点「↻ 同步项目当前表情」）';
+      setTimeout(() => { h.textContent = ''; }, 5000);
+    }
   });
 })();
 
