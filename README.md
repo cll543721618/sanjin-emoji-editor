@@ -149,6 +149,11 @@ python sync_project.py <固件仓库根目录>
    要改哪个文件、板型从 `sdkconfig` 的 `CONFIG_BOARD_TYPE_*` 确认、不许动什么、以及用 `idf.py build` 验收。
 4. AI 会改好 `main/display/roboeyes_adapter.cc`（或给你可整段替换的片段），替换进工程后**重新编译烧录**。
 
+> ⚠️ **第 22 个表情「说话 💬」官方原版没有**：官方只有 21 个（DEFAULT 0 … CONFUSED 20）。
+> 表里用的是 `SPEAKING` 这个宏名，所以还要在 `main/third_party/roboeyes/src/FluxGarage_RoboEyes.h` 里
+> 加一行 `#define SPEAKING 21`，否则编译不过；并且在 `SetEmotion()` 加 `speaking` 分支、说话状态里驱动它。
+> 这三步任务书里都写好了，AI 会照做；只想要 21 个就把表里 `SPEAKING` 那几行删掉。
+
 要微调外观再发一次时，用 **⬇ 导出 JSON** 导一份带 `styles` 的（逐表情原始参数），一起贴给 AI。
 
 导出的 JSON 里已经自带了 AI 需要的全部信息，不用它猜格式：

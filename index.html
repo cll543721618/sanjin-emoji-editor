@@ -900,7 +900,13 @@ window.exportStyles = (withCpp) => {
         '改完重新编译烧录即可，不需要动字体 / 图片资源。'
       ],
       moods: MOOD_CONST,
-      mood_index_note: 'styles 的键就是这个索引 → 固件里的表情常量名'
+      mood_index_note: 'styles 的键就是这个索引 → 固件里的表情常量名',
+      emotion_count: 22,
+      extra_define: '第 22 个 SPEAKING = 21 是额外加的：官方小智原版只有 21 个表情（DEFAULT 0 … CONFUSED 20），'
+        + '必须先在 main/third_party/roboeyes/src/FluxGarage_RoboEyes.h 里加一行 #define SPEAKING 21，'
+        + '否则表里的 SPEAKING 编译不过（也可以直接把表里的 SPEAKING 换成数字 21）。'
+        + '此外还要在 RoboEyesAdapter::SetEmotion() 里加 speaking 分支，并在 kDeviceStateSpeaking 时驱动它，否则第 22 个表情不会出现。'
+        + '只想要 21 个就把表里 SPEAKING 那几行删掉。'
     },
     mood: cfg.mood,
     styles: cfg.styles,
@@ -1987,6 +1993,31 @@ rafId = requestAnimationFrame(loop);
       '【板型怎么定位】',
       '项目根目录的 sdkconfig 里搜 CONFIG_BOARD_TYPE_，命中的那一项就是板型（例如 CONFIG_BOARD_TYPE_SANJIN_SIZU=y）；',
       '对应的板级目录就是 main/boards/ 下的同名文件夹（作者这边是三金 SJ 系列板）。',
+      '',
+      '【特别注意：第 22 个表情「说话 / SPEAKING」官方原版没有】',
+      '官方小智的 RoboEyes 只有 21 个表情（DEFAULT 0、TIRED 1 … CONFUSED 20）；',
+      '第 22 个 SPEAKING = 21 是这套固件额外加的 —— 只替换表情表会编译不过（SPEAKING 未声明），必须连这 3 处一起做：',
+      '',
+      '① main/third_party/roboeyes/src/FluxGarage_RoboEyes.h：跟在 #define CONFUSED 20 后面加一行',
+      '       #define SPEAKING 21   // 说话专用；库里不做任何硬编码变形，外观全靠上层表 + 嘴巴',
+      '   （若不想动库头文件，就把下面表里的 SPEAKING 全部替换成数字 21）',
+      '',
+      '② 4 张表各会多出一行（mood = SPEAKING），数据已经在 cpp 里，整段替换即可，别删掉这一行；',
+      '   四张表的数量都是 sizeof 算的（kMoodStateCount / kMoodOffsetCount / …），不用手改数组长度；',
+      '   库的 setMood() 遇到未知 mood 会走 default 分支清零所有表情标志，所以不需要给库加 case。',
+      '',
+      '③ 让它在说话时真的被调用（官方版没有这一步，否则第 22 个表情永远不出现）：',
+      '   a) RoboEyesAdapter::SetEmotion() 里，和其他表情分支同层级加：',
+      '          } else if (strcmp(emotion, "speaking") == 0) {',
+      '              eyes_ptr->setMood(SPEAKING);',
+      '              ApplyMoodEyeStyle(eyes_ptr, SPEAKING);',
+      '          }',
+      '   b) 说话状态机里驱动它：进入 kDeviceStateSpeaking 后每 120ms 调一次 SetEmotion("speaking")，',
+      '      说完 / 句子停顿切回上一个表情。拿不到"是否真的在出声"就用最简版：kDeviceStateSpeaking 期间一直是 speaking，退出时切回。',
+      '',
+      '【我只想改 21 个（不加「说话」）怎么办】',
+      '把 4 张表里 SPEAKING 那几行删掉，其余 21 个照常替换；但要在最后的说明里明确写出',
+      '「没有说话专属表情，说话时会沿用上一个表情」。',
       '',
       '【具体做什么】',
       '1. 打开 main/display/roboeyes_adapter.cc。',
