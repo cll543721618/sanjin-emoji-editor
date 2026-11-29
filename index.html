@@ -31,6 +31,14 @@
   button:hover { border-color:var(--acc); color:#fff; }
   button.on { background:var(--acc); color:#07202a; border-color:var(--acc); font-weight:700; }
   .moods { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  /* 「📂 载入一套表情」下拉：点按钮弹出两个选项（内置博主版 / 选 .json 文件） */
+  .preset-wrap { position:relative; display:inline-block; }
+  .preset-menu { position:absolute; z-index:30; top:calc(100% + 4px); left:0; min-width:230px;
+                 display:flex; flex-direction:column; gap:4px; padding:5px;
+                 background:var(--panel); border:1px solid var(--acc); border-radius:8px;
+                 box-shadow:0 10px 26px #000a; }
+  .preset-menu.hide { display:none; }
+  .preset-menu button { width:100%; text-align:left; font-size:12px; }
   .moods button { text-align:left; font-size:12px; padding:6px 8px; }
   .slider { display:grid; grid-template-columns:96px 1fr 52px; gap:8px; align-items:center; margin:5px 0; }
   .slider label { font-size:12px; color:var(--dim); }
@@ -92,16 +100,21 @@
         <button id="btn-reset-mood">↺ 重置成「中性」那套</button>
         <button id="btn-apply-all">📋 把当前这套应用到全部 22 个表情</button>
         <button id="btn-primitive">🧱 全部重置成原始眼球</button>
-        <button id="btn-sync-project">↻ 同步项目当前表情</button>
+        <span class="preset-wrap">
+          <button id="btn-load-preset" title="载入一整套 22 个表情：博主内置版，或你/别人导出的 .json 表情包">📂 载入一套表情 ▾</button>
+          <div class="preset-menu hide" id="preset-menu">
+            <button id="btn-preset-blogger">🅰 博主原版（内置 22 个）</button>
+            <button id="btn-preset-file">📄 从 .json 文件选一套…</button>
+          </div>
+        </span>
         <button id="btn-export">⬇ 导出 JSON（备份）</button>
-        <button id="btn-import">⬆ 导入 JSON</button>
         <button id="btn-ai">🤖 复制给 AI 用</button>
         <button id="btn-novflick">✖ 全部关掉「垂直抖动」</button>
         <input type="file" id="file-import" accept=".json" style="display:none;">
         <span class="hint" id="apply-hint" style="margin:0;"></span>
       </div>
-      <p class="hint"><b>首次打开会从当前固件表情表加载全部 22 套配置</b>；改动会自动存到浏览器本地。
-      固件表情表更新后点「↻ 同步项目当前表情」重新载入（会覆盖编辑器当前内容，重要成果请先导出 JSON）。<br>
+      <p class="hint"><b>首次打开会加载博主这套 22 个表情</b>（已打包在工具里，不用任何项目文件）；改动会自动存到浏览器本地。
+      「📂 载入一套表情」里可以一键回到博主原版，也可以选你自己/别人导出的 .json 表情包（会覆盖编辑器当前内容，重要成果请先导出备份）。<br>
       点某个表情 → 下面的<strong>眼型 + 叠加状态全部变成这个表情专属的一套</strong>。
       调完点「保存这个表情」，再点下一个，互不影响。右侧生成的代码会一次性包含所有调过的表情。</p>
     </div>
@@ -472,7 +485,7 @@
 </div>
 
 <script src="roboeyes_port.js?v=49"></script>
-<script src="project_emotions.js?v=1"></script>
+<script src="blogger_emotions.js?v=1"></script>
 <script>
 const R = RoboEyesPort;
 
@@ -856,10 +869,10 @@ function loadStyles(){
   } catch (e) { return false; }
 }
 function loadProjectStyles(){
-  const project = window.PROJECT_EMOTIONS;
-  if (!project || project.version !== 1 || !project.styles) return false;
+  const blogger = window.BLOGGER_EMOTIONS;
+  if (!blogger || blogger.version !== 1 || !blogger.styles) return false;
   const merged = {};
-  for (const k in project.styles) merged[k] = Object.assign(defaultStyle(), project.styles[k]);
+  for (const k in blogger.styles) merged[k] = Object.assign(defaultStyle(), blogger.styles[k]);
   cfg.styles = merged;
   cfg.mood = 0;
   return true;
@@ -1518,25 +1531,45 @@ bindSelect('lidBotR', 'lidBotR');
   });
 })();
 
-document.getElementById('btn-sync-project').addEventListener('click', () => {
-  if (!window.PROJECT_EMOTIONS) {
-    alert('没有找到项目表情同步数据。请先运行 tools\\oled_preview\\sync_project.py 生成数据文件。');
-    return;
-  }
-  if (!confirm('将从当前 main/display/roboeyes_adapter.cc 重新载入 22 套表情，并覆盖编辑器当前内容。建议先导出 JSON 备份。继续吗？')) return;
-  if (!loadProjectStyles()) {
-    alert('项目表情数据格式不正确，请重新运行 tools\\oled_preview\\sync_project.py。');
-    return;
-  }
-  initEyes();
-  if (typeof syncMoodHighlight === 'function') syncMoodHighlight();
-  updateCode();
-  const hint = document.getElementById('apply-hint');
-  if (hint) {
-    hint.textContent = `已从当前固件同步加载 ${Object.keys(cfg.styles).length} 个表情（含眼型、嘴巴和动画）✓`;
-    setTimeout(() => hint.textContent = '', 4500);
-  }
-});
+// ★ 2026-11-29 「📂 载入一套表情」：一个按钮弹两个来源
+//   ① 博主原版（blogger_emotions.js，打包在工具里，粉丝不用任何项目文件）
+//   ② 从 .json 文件选一套（自己导出的备份、别人分享的表情包都行）
+(function () {
+  const btn = document.getElementById('btn-load-preset');
+  const menu = document.getElementById('preset-menu');
+  const bloggerBtn = document.getElementById('btn-preset-blogger');
+  const fileBtn = document.getElementById('btn-preset-file');
+  const fileInput = document.getElementById('file-import');
+  if (!btn || !menu) return;
+
+  const open = (on) => menu.classList.toggle('hide', !on);
+  btn.addEventListener('click', (e) => { e.stopPropagation(); open(menu.classList.contains('hide')); });
+  document.addEventListener('click', (e) => { if (!menu.contains(e.target) && e.target !== btn) open(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') open(false); });
+
+  bloggerBtn.addEventListener('click', () => {
+    open(false);
+    if (!window.BLOGGER_EMOTIONS) {
+      alert('工具包里缺少 blogger_emotions.js（博主表情包），请重新下载完整的工具包。');
+      return;
+    }
+    if (!confirm('会用博主那套 22 个表情覆盖你现在编辑的内容。建议先「⬇ 导出 JSON（备份）」。继续吗？')) return;
+    if (!loadProjectStyles()) {
+      alert('blogger_emotions.js 格式不对，请重新下载完整的工具包。');
+      return;
+    }
+    initEyes();
+    if (typeof syncMoodHighlight === 'function') syncMoodHighlight();
+    updateCode();
+    const hint = document.getElementById('apply-hint');
+    if (hint) {
+      hint.textContent = `已载入博主那套 ${Object.keys(cfg.styles).length} 个表情（含眼型、嘴巴和动画）✓`;
+      setTimeout(() => hint.textContent = '', 4500);
+    }
+  });
+
+  fileBtn.addEventListener('click', () => { open(false); fileInput.click(); });
+})();
 
 // 「重置成中性那套」
 (function () {
@@ -1594,7 +1627,7 @@ document.getElementById('btn-sync-project').addEventListener('click', () => {
   btn.addEventListener('click', () => {
     if (!confirm('会把全部 22 个表情都重置成「纯矩形眼球（40×40、直角、无遮罩、无叠加）」，'
       + '只保留自动眨眼，瞳孔固定居中。从零开始捏。\n'
-      + '想找回固件里那套原表情，点「↻ 同步项目当前表情」。\n\n继续吗？')) return;
+      + '想找回博主那套原版表情，点「📂 载入一套表情 → 博主原版」。\n\n继续吗？')) return;
     for (let m = 0; m <= 21; m++) cfg.styles[m] = primitiveStyle();
     cfg.mood = 0;
     cfg.radius = 0;   // ★ 原始眼球：边框圆角也归零，才是真正的直角矩形（想做圆角自己拖）
@@ -1609,7 +1642,7 @@ document.getElementById('btn-sync-project').addEventListener('click', () => {
     loadStyleToUI(); syncAllToggles(); applyGeometry(); updateCode();
     const h = document.getElementById('apply-hint');
     if (h) {
-      h.textContent = '已把全部 22 个表情重置成原始眼球 ✓（想找回固件那套点「↻ 同步项目当前表情」）';
+      h.textContent = '已把全部 22 个表情重置成原始眼球 ✓（想找回博主那套点「📂 载入一套表情」）';
       setTimeout(() => { h.textContent = ''; }, 5000);
     }
   });
@@ -1883,7 +1916,7 @@ rafId = requestAnimationFrame(loop);
   }
 })();
 
-// ---- 导出 / 导入 JSON（防止再丢一次）----
+// ---- 导出 / 载入一套表情（防止再丢一次）----
 (function () {
   const exp = document.getElementById('btn-export');
   if (exp) exp.addEventListener('click', () => {
@@ -1894,10 +1927,9 @@ rafId = requestAnimationFrame(loop);
     a.click();
     URL.revokeObjectURL(a.href);
   });
-  const imp = document.getElementById('btn-import');
+  const imp = document.getElementById('btn-preset-file');
   const file = document.getElementById('file-import');
   if (imp && file) {
-    imp.addEventListener('click', () => file.click());
     file.addEventListener('change', () => {
       const f = file.files && file.files[0];
       if (!f) return;

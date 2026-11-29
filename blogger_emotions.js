@@ -1,4 +1,4 @@
-window.PROJECT_EMOTIONS = {
+window.BLOGGER_EMOTIONS = {
   "version": 1,
   "styles": {
     "0": {

@@ -16,7 +16,7 @@ else:
         print("例如: python sync_project.py E:\\music_dj_idf6")
         sys.exit(1)
 SOURCE = ROOT / "main" / "display" / "roboeyes_adapter.cc"
-OUTPUT = Path(__file__).resolve().parent / "project_emotions.js"
+OUTPUT = Path(__file__).resolve().parent / "blogger_emotions.js"
 
 MOODS = {
     "DEFAULT": 0,
@@ -254,12 +254,12 @@ def main():
 
     payload = {"version": 1, "styles": styles}
     OUTPUT.write_text(
-        "window.PROJECT_EMOTIONS = "
+        "window.BLOGGER_EMOTIONS = "
         + json.dumps(payload, ensure_ascii=False, indent=2)
         + ";\n",
         encoding="utf-8",
     )
-    print(f"Synced {len(styles)} project emotions from {SOURCE} to {OUTPUT}")
+    print(f"Synced {len(styles)} blogger emotions from {SOURCE} to {OUTPUT}")
 
 
 if __name__ == "__main__":
