@@ -65,13 +65,6 @@
 <header>
   <h1>OLED 128×64 表情预览 / 调参器</h1>
   <span class="sub">直接跑固件里那份 <code>FluxGarage_RoboEyes.h</code>（机械转译，非重写）</span>
-  <span style="margin-left:auto; display:flex; gap:8px; align-items:center;">
-    <label for="renderer" style="color:var(--dim); font-size:12px;">渲染器</label>
-    <select id="renderer">
-      <option value="roboeyes">RoboEyes（固件现用）</option>
-      <option value="caiyu">caiyu-c3（参考移植）</option>
-    </select>
-  </span>
 </header>
 
 <div class="wrap">
@@ -413,20 +406,6 @@
       </div>
     </div>
 
-    <div class="card caiyuonly hide" style="margin-top:14px;">
-      <h2>caiyu-c3 参考实现 <span class="tag">MIT</span></h2>
-      <p class="hint" style="margin-top:0;">这套是从 <code>Zohlz/xiaozhi-esp32-caiyudog</code> 的
-      <code>caiyu_eye_face.cc</code> 逐行移植过来的<b>对照渲染器</b>：眼型用<b>中点椭圆四角</b>
-      拼成，上/下圆角半径本来就分开，斜率是 ±0.3 这类小数比例。</p>
-      <ul class="hint" style="padding-left:18px;">
-        <li>有：形状过渡 500ms、看向 200ms、随机眨眼 3.5s、随机看向 4s、睡眠呼吸 + 3 个 Z</li>
-        <li>没有：汗滴 / 泪滴 / 好奇 / 独眼 / 水平垂直抖动</li>
-        <li>表情按钮照 caiyu 自己的 <code>ExpressionFromEmotion()</code> 映射</li>
-      </ul>
-      <p class="hint">它的参数<b>还不能</b>生成固件代码——先看形状，觉得好我再往固件里落。</p>
-      <div class="hint" id="caiyu-meta" style="margin-top:8px;"></div>
-    </div>
-
     <div class="card rbonly" data-tab="mouth" style="margin-top:14px; border-color:#7b61ff;">
       <h2>👄 嘴巴 <span class="tag">说话 / 唱歌 / 吃东西</span></h2>
       <div class="slider"><label>形状</label>
@@ -492,12 +471,10 @@
   </div>
 </div>
 
-<script src="roboeyes_port.js?v=46"></script>
-<script src="caiyu_port.js?v=1"></script>
+<script src="roboeyes_port.js?v=47"></script>
 <script src="project_emotions.js?v=1"></script>
 <script>
 const R = RoboEyesPort;
-const CY = window.CaiyuEyes;
 
 // 表情表：← 固件 SetEmotion() 认的字符串；value 是 RoboEyes 的 mood 常量
 const MOODS = [
@@ -531,19 +508,9 @@ const POS = [
   ['SW',6],['S',5],['SE',4],
 ];
 
-// mood 常量 → caiyu 表情名（照抄 caiyu 的 ExpressionFromEmotion）
-const MOOD_TO_CAIYU = {
-  0:'normal',   1:'relaxed', 2:'angry',     3:'happy',    4:'surprised',
-  5:'sleepy',   6:'unimpressed', 7:'heart', 8:'laughing', 9:'funny',
-  10:'sad',     11:'crying', 12:'worried',  13:'shocked', 14:'skeptic',
-  15:'squint',  16:'unimpressed', 17:'delicious', 18:'kiss', 19:'silly',
-  20:'confused',
-};
-
 const cfg = {
   w:128, h:64, fps:15,
   radius:8, space:10,
-  renderer:'roboeyes',
   blink:true, blinkI:3, blinkV:4,
   idle:true, idleI:1, idleV:3,
   curious:false, cyclops:false, sweat:false, tear:false,
@@ -959,10 +926,6 @@ function initEyes() {
   screen.style.height = (cfg.h * 5) + 'px';
   document.getElementById('grid').setAttribute('viewBox', `0 0 ${cfg.w} ${cfg.h}`);
   R.init(cfg.w, cfg.h, cfg.fps);
-  CY.init(cfg.w, cfg.h);
-  CY.setRandomBlink(cfg.blink);
-  CY.setRandomLook(cfg.idle);
-  CY.setExpression(MOOD_TO_CAIYU[cfg.mood] || 'normal');
   loadStyleToUI();
   applyGeometry();
   applyAnimFlags();
@@ -1038,14 +1001,11 @@ function applyAnimFlags() {
   R.setHFlicker(cfg.hflicker, cfg.hAmp);
   R.setVFlicker(cfg.vflicker, cfg.vAmp);
   R.setSizePulse(cfg.pulse, cfg.pulseAmp, cfg.pulsePeriod, cfg.pulseMode);
-  CY.setRandomBlink(cfg.blink);
-  CY.setRandomLook(cfg.idle);
 }
 
 let imgData = null;
 function render() {
-  const isCaiyu = (cfg.renderer === 'caiyu');
-  const fb = isCaiyu ? CY.getBuffer() : R.getFb();
+  const fb = R.getFb();
   if (!imgData || imgData.width !== fb.w || imgData.height !== fb.h) {
     imgData = ctx.createImageData(fb.w, fb.h);
     for (let i = 3; i < imgData.data.length; i += 4) imgData.data[i] = 255;
@@ -1055,21 +1015,13 @@ function render() {
     const row = y * fb.stride;
     for (let x = 0; x < fb.w; x++) {
       const bit = (fb.buf[row + (x >> 3)] >> (7 - (x & 7))) & 1;
-      // RoboEyes 位图 1=点亮；caiyu 沿用原码 kInk=0，所以取反
-      const on = isCaiyu ? (bit === 0) : (bit === 1);
+      const on = (bit === 1);
       const p = (y * fb.w + x) * 4;
       const v = on ? 255 : 0;
       d[p] = v; d[p+1] = v; d[p+2] = v;
     }
   }
   ctx.putImageData(imgData, 0, 0);
-  if (isCaiyu) {
-    document.getElementById('meta').textContent =
-      `${fb.w}×${fb.h} · caiyu · ${CY.getExpression()} · 眼 40×40 · 间距 8`;
-    const cm = document.getElementById('caiyu-meta');
-    if (cm) cm.textContent = `当前：${CY.getExpression()}（mood ${cfg.mood} → ${MOOD_TO_CAIYU[cfg.mood]}）`;
-    return;
-  }
   const geo = R.getGeometry();
   document.getElementById('meta').textContent =
     `${fb.w}×${fb.h} · ${cfg.fps}fps · 眼 ${geo.eyeLw}×${geo.eyeLh} · 圆角 ${geo.radiusL} · 间距 ${geo.space}`;
@@ -1078,12 +1030,8 @@ function render() {
 let rafId = null, lastT = 0;
 function loop(t) {
   if (!paused) {
-    if (cfg.renderer === 'caiyu') {
-      CY.update(t);
-    } else {
-      R.setNow(t);
-      R.update();
-    }
+    R.setNow(t);
+    R.update();
     render();
   }
   rafId = requestAnimationFrame(loop);
@@ -1109,7 +1057,6 @@ MOODS.forEach((m, i) => {
     cfg.mood = m.val;
     moodLabel = m.label;
     R.setMood(m.val);
-    CY.setExpression(MOOD_TO_CAIYU[m.val] || 'normal');
     if (m.val === 11) R.setTear(true);          // 与固件 cry 分支一致
     if (m.val === 8) R.animLaugh();
     if (m.val === 20) R.animConfused();
@@ -1134,7 +1081,7 @@ syncMoodHighlight();
 
 // ---- UI: 九宫格位置 ----
 const posEl = document.getElementById('posgrid');
-POS.forEach(([label, val], idx) => {
+POS.forEach(([label, val]) => {
   const b = document.createElement('button');
   b.textContent = label;
   b.title = '定点看（会关闭空闲漂移）';
@@ -1143,17 +1090,17 @@ POS.forEach(([label, val], idx) => {
     document.getElementById('tg-idle').classList.remove('on');
     R.setIdleMode(false, cfg.idleI, cfg.idleV);
     R.setPosition(val);
-    const row = Math.floor(idx / 3) - 1, col = (idx % 3) - 1;
-    CY.setLook(col * 0.6, row * 0.6, true);
     updateCode();
   });
   posEl.appendChild(b);
 });
 
 // ---- UI: 滑块 ----
+const __sliderFmt = {};
 function bindSlider(id, key, fmt, after) {
   const el = document.getElementById(id);
   const out = document.getElementById(id + '-v');
+  __sliderFmt[id] = { key, fmt };
   el.value = (cfg[key] !== undefined) ? cfg[key] : 0;
   out.textContent = fmt ? fmt(cfg[key]) : cfg[key];
   el.addEventListener('input', () => {
@@ -1312,6 +1259,19 @@ bindSlider('blinkI', 'blinkI', null, applyAnimFlags);
 bindSlider('blinkV', 'blinkV', null, applyAnimFlags);
 bindSlider('idleI', 'idleI', null, applyAnimFlags);
 bindSlider('idleV', 'idleV', null, applyAnimFlags);
+
+// ★ 存档恢复发生在 bindSlider 之后，滑杆那时还是代码里的默认值。
+//   存在 cfg 里的（圆角/间距/屏幕尺寸…）必须回写一次，否则显示值与实际渲染不一致。
+function syncSliderDom() {
+  for (const id in __sliderFmt) {
+    const el = document.getElementById(id);
+    const out = document.getElementById(id + '-v');
+    const { key, fmt } = __sliderFmt[id];
+    if (!el || cfg[key] === undefined) continue;
+    el.value = cfg[key];
+    if (out) out.textContent = fmt ? fmt(cfg[key]) : cfg[key];
+  }
+}
 
 // ---- UI: 开关 ----
 function bindToggle(id, key, after) {
@@ -1662,7 +1622,7 @@ document.getElementById('btn-pause').addEventListener('click', (e) => {
 });
 document.getElementById('btn-step').addEventListener('click', () => {
   const t = performance.now();
-  if (cfg.renderer === 'caiyu') CY.update(t); else { R.setNow(t); R.draw(); }
+  R.setNow(t); R.draw();
   render();
 });document.getElementById('btn-grid').addEventListener('click', (e) => {
   document.getElementById('gridwrap').classList.toggle('grid');
@@ -1886,21 +1846,6 @@ function updateCode() {
   document.getElementById('code').textContent = lines.join('\n');
 }
 
-// ---- 渲染器切换：RoboEyes / caiyu ----
-document.getElementById('renderer').addEventListener('change', (e) => {
-  cfg.renderer = e.target.value;
-  const isCaiyu = (cfg.renderer === 'caiyu');
-  document.querySelectorAll('.rbonly').forEach(el => el.classList.toggle('hide', isCaiyu));
-  document.querySelectorAll('.caiyuonly').forEach(el => el.classList.toggle('hide', !isCaiyu));
-  if (isCaiyu) {
-    CY.init(cfg.w, cfg.h);
-    CY.setRandomBlink(cfg.blink);
-    CY.setRandomLook(cfg.idle);
-    CY.setExpression(MOOD_TO_CAIYU[cfg.mood] || 'normal');
-  }
-  render();
-});
-
 // ---- 参数分组 Tab：右侧只显示当前组，左侧画布固定不动，改参数时始终能看到眼睛 ----
 (function () {
   const btns = [...document.querySelectorAll('[data-tab-btn]')];
@@ -1919,6 +1864,7 @@ document.getElementById('renderer').addEventListener('change', (e) => {
 //   initEyes/updateCode 里会 saveStyles()，如果先跑就会把空状态覆盖掉存档）
 const __restored = loadStyles();
 const __projectLoaded = !__restored && loadProjectStyles();
+if (__restored) syncSliderDom();
 initEyes();
 if (typeof syncMoodHighlight === 'function') syncMoodHighlight();
 updateCode();

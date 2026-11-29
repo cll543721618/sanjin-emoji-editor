@@ -10,6 +10,14 @@
 // --- C++ 语义垫片 ---
 function idiv(a, b) { return b === 0 ? 0 : Math.trunc(a / b); }
 
+// 平滑插值：原库 (cur + next) / 2 向下取整，目标为偶数时从奇数出发永远停在 next - 1
+// （现象：眼宽/眼高设 40，实际只画 39，整只眼连同瞳孔偏上半个像素）。差 1px 时吸附到目标。
+function smooth1(cur, next) {
+  const v = idiv(cur + next, 2);
+  if (v !== next && Math.abs(v - next) <= 1) return next;
+  return v;
+}
+
 // 1 位帧缓冲（与固件 AdafruitShim 同一套位序：每行 stride 字节，MSB 在左）
 const fb = { w: 128, h: 64, stride: 16, buf: new Uint8Array(16 * 64) };
 function fbInit(w, h) { fb.w = w; fb.h = h; fb.stride = (w + 7) >> 3; fb.buf = new Uint8Array(fb.stride * h); }
@@ -2494,7 +2502,7 @@ function drawEyes() {
         }
 
 
-        eyeLheightCurrent = idiv((eyeLheightCurrent + eyeLheightNext + eyeLheightOffset), 2);
+        eyeLheightCurrent = smooth1(eyeLheightCurrent, eyeLheightNext + eyeLheightOffset);
 
 
 
@@ -2503,7 +2511,7 @@ function drawEyes() {
 let eyeVCenterFix = idiv((eyeLheightDefault - eyeLheightCurrent), 2);
         eyeLy -= idiv(eyeLheightOffset, 2);
 
-        eyeRheightCurrent = idiv((eyeRheightCurrent + eyeRheightNext + eyeRheightOffset), 2);
+        eyeRheightCurrent = smooth1(eyeRheightCurrent, eyeRheightNext + eyeRheightOffset);
 
 
 
@@ -2528,9 +2536,9 @@ let eyeVCenterFix = idiv((eyeLheightDefault - eyeLheightCurrent), 2);
         }
 
 
-        eyeLwidthCurrent = idiv((eyeLwidthCurrent + eyeLwidthNext), 2);
+        eyeLwidthCurrent = smooth1(eyeLwidthCurrent, eyeLwidthNext);
 
-        eyeRwidthCurrent = idiv((eyeRwidthCurrent + eyeRwidthNext), 2);
+        eyeRwidthCurrent = smooth1(eyeRwidthCurrent, eyeRwidthNext);
 
 
         spaceBetweenCurrent = idiv((spaceBetweenCurrent + spaceBetweenNext), 2);

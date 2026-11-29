@@ -116,50 +116,20 @@ python sync_project.py <固件仓库根目录>
 这样移动到眼球边缘时，不会把矩形遮罩漏画到眼球轮廓外。三角形等其他瞳孔形状只绘制背景色的瞳孔区域。
 
 **逐像素回归基线**：默认表情（`setMood(0)`、所有开关关闭）稳态渲染恒为 **2160 个亮点**。
-`render_sheet.js` 和手工 node 检查都用这个数做回归。
 
 ## 和屏幕差在哪
 
 - 光栅化规则照抄固件 `roboeyes_adapter.cc` 里 `AdafruitShim` 的实现：逐像素写 1 位缓冲 +
   四角圆形裁剪 + 三角形重心判定，位序（每行 stride 字节、MSB 在左）一致
 - 物理面板的对比度/亮度、以及 LVGL 刷屏延迟不模拟（不影响形状）
-- 本工具默认只预览 RoboEyes；`caiyu-c3` 那套已作为**第二渲染器**移植进来，可在页面右上角切换对比
-  （`caiyu_port.js`，纯对照用，不参与代码生成）
-
-## 双渲染器（RoboEyes / caiyu-c3）
-
-页面右上角「渲染器」下拉可切换：
-
-| 渲染器 | 来源 | 说明 |
-|---|---|---|
-| RoboEyes | `main/third_party/roboeyes/src/FluxGarage_RoboEyes.h` | 固件现用；机械转译，参数面板与代码生成都作用于它 |
-| caiyu-c3 | `Zohlz/xiaozhi-esp32-caiyudog` 的 `caiyu_eye_face.cc`（MIT） | 逐行手工移植，仅用于对照眼型，不参与代码生成 |
-
-caiyu 版的关键差异（也是它形状更丰富的原因）：
-
-- 圆角是**中点椭圆**四角的拼接（`FillEllipseCorner`，`rx`/`ry` 可不同），不是圆形裁剪
-- `radius_top` / `radius_bottom` **本来就分开**；`slope_top/bottom` 是 ±0.3 这类**小数比例**，
-  `delta_y = height * slope / 2`
-- 没有瞳孔（整块实心形状），有心形眼、睡眠呼吸 + 3 个 Z
-- 没有空闲漂移（只有 4 秒一次的"看向"）、没有汗滴/泪滴/抖动
-
-`caiyu_port.js` 与原码的唯一差别：时间源换成外部传入的 `nowMs`（原版 `lv_tick_get()`）。
-其余公式、预设表 26 条、`ExpressionFromEmotion()` 映射、位图语义（`kInk=0` 点亮）全部照抄。
+- 本工具只预览 RoboEyes 一套渲染器（就是固件里那份 `FluxGarage_RoboEyes.h`）
 
 ## 静态对照表
 
-```powershell
-cd E:\表情编辑器
-node render_sheet.js      # 生成 sheet_caiyu.png / sheet_roboeyes.png（各 4×3 格，3 倍放大）
-```
-
-`render_sheet.js` 不依赖任何 npm 包（自带 PNG 编码），适合在没有浏览器时快速核形状。
+`sheet_roboeyes.png`、`sheet_shapes.png` 是各眼型/表情的效果对照图，直接双击看图就行。
 
 ## TODO / 可以接着做
 
-- [x] 增加 `caiyu-c3` 风格渲染器，在同一页面里 A/B 对比两种眼型
-- [x] 把 caiyu 的椭圆四角思路搬进 `setCustomEyeShape`（用椭圆弧替代圆形裁剪 + 两段矩形叠放），
-      保留瞳孔、漂移、汗泪；另外单独搬了心形眼和睡觉 Z
 - [ ] 把"生成的 C++"做成直接改文件的补丁（现在需要手动复制）
 - [ ] 录制 GIF 导出（现在只能单帧 PNG）
 
