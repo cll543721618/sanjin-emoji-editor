@@ -1,7 +1,7 @@
 /*
  * RoboEyesAdapter —— 把 FluxGarage RoboEyes 装进 ESP-IDF / LVGL 的适配层
  *
- * 作者：三金（SJ）
+ * 作者：三斤（SJ）
  *       昵称「每逢佳节瘦三斤」  抖音号 373859925
  *       sj 系列小智固件与 OLED 表情编辑器作者
  *

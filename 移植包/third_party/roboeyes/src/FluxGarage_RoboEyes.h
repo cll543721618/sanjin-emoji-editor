@@ -23,7 +23,7 @@
  *
  *   本文件基于 FluxGarage RoboEyes v1.1.1 修改而来，原作者 Dennis Hoelscher
  *   (C) 2024-2025, www.fluxgarage.com / www.youtube.com/@FluxGarage。
- *   修改者：三金（SJ）
+ *   修改者：三斤（SJ）
  *           昵称「每逢佳节瘦三斤」  抖音号 373859925
  *           sj 系列小智固件与 OLED 表情编辑器作者
  *   修改时间：2026-10-21 起，持续至 2026-11-30

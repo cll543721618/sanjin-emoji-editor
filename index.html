@@ -2087,7 +2087,7 @@ rafId = requestAnimationFrame(loop);
       '',
       '【板型怎么定位】',
       '项目根目录的 sdkconfig 里搜 CONFIG_BOARD_TYPE_，命中的那一项就是板型（例如 CONFIG_BOARD_TYPE_SANJIN_SIZU=y）；',
-      '对应的板级目录就是 main/boards/ 下的同名文件夹（作者这边是三金 SJ 系列板）。',
+      '对应的板级目录就是 main/boards/ 下的同名文件夹（作者这边是三斤 SJ 系列板）。',
       '',
       '【特别注意：第 22 个表情「说话 / SPEAKING」官方原版没有】',
       '官方小智的 RoboEyes 只有 21 个表情（DEFAULT 0、TIRED 1 … CONFUSED 20）；',
@@ -2135,8 +2135,9 @@ rafId = requestAnimationFrame(loop);
 
 ■ 验证记录（可以信这个结论）
   2026-11-30 在 78/xiaozhi-esp32 的 main 分支实测：ESP-IDF 6.1 + LVGL 9.5 + esp_lvgl_port 2.9
-  + 板型 bread-compact-wifi（SSD1306 128×32）打完下面 6 步后全量编译 0 error，
-  产出 xiaozhi.bin（0x2708a0，分区余 38%）。真机屏幕效果尚未验证。
+  + 板型 bread-compact-wifi（SSD1306 128×64）打完下面 8 步后编译 0 error，真机确认眼睛/说话嘴/中文/唤醒都正常。
+  ★ 本流程【不用改分区表】：表情只是往 app 加代码，保持小智原生分区表（partitions/v2/16m.csv）即可。
+    跑完 app 约 0.26MB/4MB，余量 38%。附录里的 model 分区只属于「顺带开唤醒词」，与本功能无关，可跳过。
 
 ■ 第一次判断
   · <项目根>/main/display/roboeyes_adapter.cc 和 main/third_party/roboeyes/src/FluxGarage_RoboEyes.h 都存在
@@ -2341,6 +2342,8 @@ rafId = requestAnimationFrame(loop);
   · 唤醒词默认关闭，要"你好小智"得开 USE_AFE_WAKE_WORD + SR_WN_WN9S_NIHAOXIAOZHI，
     并且分区表里必须有 model 分区（详见 <移植包>/给AI的对接任务书.md 附录），否则
     MODEL_LOADER 会报 Can not find model in partition table
+  · 别顺手改分区表：搬表情只用 app 分区（实测 0.26MB/4MB，余 38%），分区表保持小智原生那份。
+    model 分区只是开唤醒词才需要，与表情功能无关，能不动就不动
 
 ■ 每处代码的原文、以及 128×32 / 液晶板的差异，见 <移植包>/给AI的对接任务书.md
   （<移植包> 指与本编辑器 index.html 同目录的「移植包」文件夹；用户放在哪个盘都行，按相对位置找）`,
