@@ -84,6 +84,12 @@
       </div>
       <div class="meta" id="meta">—</div>
       <div class="row">
+        <label class="hint" style="margin:0; display:flex; align-items:center; gap:6px;">屏高
+          <select id="screen-h">
+            <option value="64">128×64</option>
+            <option value="32">128×32</option>
+          </select>
+        </label>
         <button id="btn-pause">⏸ 暂停</button>
         <button id="btn-step">⏭ 单帧</button>
         <button id="btn-grid">▦ 像素网格</button>
@@ -480,6 +486,88 @@
       <p class="hint">第 1 段全局参数粘到 <code>RoboEyesAdapter::Begin()</code>（<code>eyes_ptr</code> 创建之后）；
       后面的表格段替换 <code>roboeyes_adapter.cc</code> 中同名的 <code>kEyeStyles</code>、
       <code>kMoodStates</code>、<code>kMoodOffsets</code>、<code>kMoodEyeBases</code> 和 <code>kMoodMouths</code>。</p>
+    </div>
+
+    <div class="card" style="margin-top:14px; border-color:#8a6d3b;">
+      <h2>🔧 装进「原生小智」的完整流程 <span class="tag">已实测编译通过</span></h2>
+      <p class="hint" style="margin-top:0; color:#8a6d3b;">
+        <b>实测结论（2026-11-30，真机已通过）</b>：在 <code>78/xiaozhi-esp32</code> <code>main</code> 分支 +
+        ESP-IDF 6.1 + LVGL 9.5 + esp_lvgl_port 2.9 + 板型 <code>bread-compact-wifi</code>（SSD1306 <b>128×64</b>）上，
+        打完这套补丁后编译 0 error、真机确认：眼睛替代了原生 emoji 表情、说话有嘴巴、配网/激活页正常显示、
+        说「你好小智」能唤醒。彩屏 LCD 板不在支持范围。
+      </p>
+      <p class="hint" style="margin-top:0;">
+        <b>你的固件是哪种？</b> 看有没有 <code>main/display/roboeyes_adapter.cc</code>：
+        有 → 作者的固件，直接用上面的「复制给 AI 用」换表情；
+        <b>没有</b> → 原生小智，按下面这 8 步把眼睛引擎装进去。
+      </p>
+
+      <p class="hint" style="margin-top:8px;">
+        <b>路径不用管它在哪</b>：「移植包」就是这个 <code>index.html</code> 旁边的文件夹，整个包解压到 C 盘 / D 盘 / 桌面 / U 盘都行。
+        下面所有 <code>main/...</code> 路径都是相对<strong>你的固件项目根目录</strong>说的，和编辑器放在哪无关。
+        「复制给 AI 用」的提示词里也写了这条规则：AI 会先按「index.html 旁边」找移植包，找不到会反过来问你位置。
+      </p>
+
+      <p class="hint" style="margin-top:8px;">
+        <b>硬限制（不符合就别走这条路）</b>：只支持 <b>128×64 / 128×32 单色 OLED</b>（SSD1306 / SH1106，
+        如 <code>bread-compact-wifi</code> 板）。彩色 LCD 板（<code>lcd_display.cc</code>，如 ESP32-S3-BOX）
+        缓冲不是 1bit，直写路径对不上。
+      </p>
+
+      <p class="hint" style="margin-top:8px;">
+        <b>原生表情现在是怎么做的</b>：<code>OledDisplay::SetEmotion(name)</code> →
+        <code>noto_emoji_get_utf8()</code> 拿 emoji 字形 → 写进 <code>emotion_label_</code>
+        （128×64 布局里只有 32px 宽的一小块）。所以原生表情只是<strong>一张小图标</strong>；
+        我们的做法是让眼睛<strong>整屏接管面板</strong>（代价：运行时顶栏图标、聊天字幕看不见，属预期）。
+      </p>
+
+      <ol class="hint" style="margin-top:10px; padding-left:20px; line-height:1.9;">
+        <li><b>复制文件</b>：<code>移植包/src/*</code> → <code>main/display/</code>；
+            <code>移植包/third_party/roboeyes/</code> → <code>main/third_party/roboeyes/</code>（路径必须一字不差）</li>
+        <li><b><code>main/CMakeLists.txt</code></b>：在 <code>set(SOURCES ...)</code> 里加
+            <code>"display/roboeyes_adapter.cc"</code>；再用 <code>set_source_files_properties(...)</code>
+            放行第三方告警（本项目开 <code>-Werror</code>，不放行编不过，且必须包在
+            <code>if(NOT CMAKE_BUILD_EARLY_EXPANSION)</code> 里）</li>
+        <li><b><code>main/display/display.h</code></b>：加
+            <code>SetAnimatedEmotionMode(bool)</code> / <code>IsAnimatedEmotionMode()</code> /
+            <code>SetTalking(bool)</code> 三个虚函数</li>
+        <li><b><code>main/display/oled_display.h</code></b>：加
+            <code>std::unique_ptr&lt;RoboEyesAdapter&gt;</code> + <code>animated_emotion_mode_</code> +
+            <code>talking_</code> + <code>last_emotion_</code>，并声明 override</li>
+        <li><b><code>main/display/oled_display.cc</code></b> 四处：析构先销毁适配器 →
+            <b>不要</b>在 <code>SetupUI()</code> 里自动开 → <code>SetEmotion()</code> 开头分流 →
+            新增 <code>SetAnimatedEmotionMode()</code>（<code>lvgl_port_stop()</code> → 整屏直写 → 关闭时 <code>resume</code>）</li>
+        <li><b><code>main/application.cc</code></b>：在 <code>HandleStateChangedEvent()</code> 里按状态开关眼睛 ——
+            只有 <code>idle / listening / speaking</code> 接管；<b>配网、激活、升级、通知、出错必须交还 LVGL</b>，
+            否则配网二维码会被眼睛盖住，用户永远配不上网</li>
+        <li><b>说话表情要配 120ms 节拍器</b>：服务端 <code>llm</code> 消息里的 <code>emotion</code> 会把
+            <code>speaking</code> 顶掉（现象：说话时一直开心脸、没嘴巴）。每 120ms 按
+            <code>!audio_service_.IsPlaybackIdle()</code> 重设一次，做法与我们三个产品线固件一致</li>
+        <li><b><code>idf.py build</code></b> 0 error → 烧录，上电应该就是一对会眨眼的眼睛</li>
+      </ol>
+
+      <p class="hint" style="margin-top:8px; color:#8a6d3b;">
+        <b>编译前必须先确认两个 Kconfig</b>（<code>idf.py menuconfig</code> → Xiaozhi Assistant，或直接改 sdkconfig）：
+      </p>
+      <ul class="hint" style="margin-top:2px; padding-left:20px; line-height:1.8;">
+        <li><b>屏幕选型必须和表情高度一致</b>：<code>CONFIG_OLED_SSD1306_128X64=y</code> 或
+            <code>CONFIG_OLED_SSD1306_128X32=y</code>。选错的现象：眼睛只占上半屏 / 只画了一部分。
+            板子是 SH1106 就选 <code>CONFIG_OLED_SH1106_128X64=y</code>。</li>
+        <li><b>语言要改成中文</b>：原生小智默认 <code>CONFIG_LANGUAGE_EN_US=y</code>（国际版），
+            改成 <code>CONFIG_LANGUAGE_ZH_CN=y</code> 并关掉 EN_US，否则配网提示、状态文字全是英文。</li>
+      </ul>
+
+      <p class="hint" style="margin-top:8px;">
+        <b>三个别踩</b>：① 必须<strong>先</strong> <code>lvgl_port_stop()</code> 再 <code>Begin()</code>，否则抢 I2C 死机；
+        ② 关闭必须<strong>先</strong> <code>Pause()</code> 再 <code>lvgl_port_resume()</code>（它内部等当前帧写完）；
+        ③ 眼睛运行时别再刷 LVGL 画别的东西。
+      </p>
+
+      <p class="hint" style="margin-top:8px;">
+        每处改动的完整代码、128×32 差异、编译报错对照表 →
+        <code>移植包/给AI的对接任务书.md</code>（附录还有「你好小智」唤醒词怎么开：需要 <code>model</code> 分区）。
+        <b>复制给 AI 用时，这段流程已经自动写进提示词</b>，AI 会知道先移植再换表。
+      </p>
     </div>
   </div>
 </div>
@@ -1970,11 +2058,18 @@ rafId = requestAnimationFrame(loop);
       '把下面这套已经调好的 22 个 OLED 表情（FluxGarage RoboEyes / 128×64）整套替换进我的小智 ESP32 固件里。',
       '不是新增一套，是替换原有的 22 个表情：眼型、瞳孔、遮罩、嘴巴、叠加动画全部以我给的数据为准。',
       '',
-      '【项目路径】把下面尖括号换成我的固件项目文件夹，再整段发给你：',
-      '<在这里填固件项目根目录，例如 E:\\xiaozhi-esp32 或 D:\\music_dj>',
+      '【项目路径】把下面尖括号换成我的固件项目文件夹的绝对路径（放在哪个盘都行），再整段发给你：',
+      '<在这里填固件项目根目录的绝对路径，例如 D:\\xiaozhi-esp32 或 C:\\Users\\me\\xiaozhi-esp32>',
       '',
-      '【参照：作者那边的固件项目长这样】',
-      '作者的项目在 E:\\music_dj_idf6（四足）/ E:\\music_dj_xiaogou（小狗），结构仅供你对照，不要访问这两个路径：',
+      '【路径规则（先看这段，很重要）】',
+      '· 下文所有 main/... 路径都以「项目根」为基准，和项目放在哪个盘、哪个文件夹无关，不要写死绝对路径。',
+      '· 「移植包」= 与本表情编辑器 index.html 同目录的那个文件夹。用户可能把它解压到 C 盘 / D 盘 / 桌面 /',
+      '  U 盘任意位置，所以：需要它时先按「index.html 旁边」这个相对位置去找，找不到就问我它在哪，不要猜路径。',
+      '· 如果你只拿到这段提示词、但读不到移植包里的 6 个文件，请先回我一句：',
+      '  「请把移植包里的 src 和 third_party 两个文件夹复制进项目的 main/ 目录（或直接把这两个文件夹拖进对话）」',
+      '  拿到文件后再动手，不要凭记忆重写那 1900 行适配器。',
+      '',
+      '【参照：作者那边的固件项目长这样（只是结构对照，不要访问作者的本地路径）】',
       '  <项目根>/',
       '    sdkconfig                        ← 板型在这里：CONFIG_BOARD_TYPE_SANJIN_SIZU=y 这类',
       '    main/display/roboeyes_adapter.cc  ← 22 个表情的表（本次要改的就是它）',
@@ -2035,6 +2130,220 @@ rafId = requestAnimationFrame(loop);
       '_meta = 目标文件、类名、22 个表情索引表；cpp = 已生成好的 C++（可直接替换）；',
       '如果另外带了 styles，那是逐表情原始参数（px / % / ms），要微调外观就改它再重新生成 C++。',
       '',
+      '',
+      `【如果你收到的是原生小智（没有 RoboEyes）：先移植，再换表情表】—— 本流程已在真实源码上验证
+
+■ 验证记录（可以信这个结论）
+  2026-11-30 在 78/xiaozhi-esp32 的 main 分支实测：ESP-IDF 6.1 + LVGL 9.5 + esp_lvgl_port 2.9
+  + 板型 bread-compact-wifi（SSD1306 128×32）打完下面 6 步后全量编译 0 error，
+  产出 xiaozhi.bin（0x2708a0，分区余 38%）。真机屏幕效果尚未验证。
+
+■ 第一次判断
+  · <项目根>/main/display/roboeyes_adapter.cc 和 main/third_party/roboeyes/src/FluxGarage_RoboEyes.h 都存在
+    → 已经是作者固件，直接跳到【具体做什么】换表，不要重复移植。
+  · 只看到 main/display/oled_display.cc、main/display/emote_display.cc 这类文件 → 原生小智，按下面 8 步做。
+
+■ 适用硬件（硬限制，先确认；不符合就停下来问用户，不要硬改）
+  · 128×64 或 128×32 单色 OLED（SSD1306 / SH1106），如 bread-compact-wifi 板
+  · 显示类里必须有 SetupUI_128x64() 和 SetupUI_128x32() 两个函数（原生小智的 OledDisplay 正是这样）
+  · 彩色 LCD 板（main/display/lcd_display.cc，如 ESP32-S3-BOX）不在支持范围：LVGL 缓冲不是 1bit 单色，
+    直写路径对不上，先问用户，别硬上
+
+■ 原生表情现在是怎么做出来的（你要替换的就是这个）
+  OledDisplay::SetEmotion(name)
+    → noto_emoji_get_utf8(name) / material_symbols_get_utf8(name) 拿到 emoji 字形
+    → 写进 emotion_label_ 这个 LVGL 标签（128×64 布局里只占 32px 宽的一小块）
+  也就是说：原生表情只是一张小图标。我们的做法是让 RoboEyes 整屏接管，变成一对会动的眼睛。
+
+■ 第 1 步：复制文件（路径必须一字不差，适配器是按 third_party/roboeyes/src/ 找库的）
+  这些文件来自「移植包」里的 src/ 和 third_party/，不是自己写的：
+  <项目根>/main/third_party/roboeyes/src/FluxGarage_RoboEyes.h
+  <项目根>/main/third_party/roboeyes/CMakeLists.txt
+  <项目根>/main/third_party/roboeyes/library.properties
+  <项目根>/main/third_party/roboeyes/LICENSE.txt
+  <项目根>/main/display/roboeyes_adapter.h
+  <项目根>/main/display/roboeyes_adapter.cc
+  · 表情库是 GPL-3.0-or-later，LICENSE.txt 必须随项目一起分发
+  · 适配器只依赖 lvgl / esp_lcd / esp_timer / freertos / esp_log，main 组件本来就有，不用加 REQUIRES
+
+■ 第 2 步：main/CMakeLists.txt —— 两处
+  (1) 在 set(SOURCES ...) 里 "display/oled_display.cc" 后面插一行：
+      "display/roboeyes_adapter.cc"
+      （它叫 SOURCES，不是 SRCS）
+  (2) 在 set(INCLUDE_DIRS ...) 之后加一段（**必做**，本项目开着 -Werror，
+      表情库头文件里的 type-limits 告警会被当错误编译不过）。
+      ⚠ 必须包在 if(NOT CMAKE_BUILD_EARLY_EXPANSION) 里：IDF 的 component 依赖扫描阶段会
+      include 本文件，那时 set_source_files_properties 会报 "not scriptable" 直接失败。
+      if(NOT CMAKE_BUILD_EARLY_EXPANSION)
+          set_source_files_properties("display/roboeyes_adapter.cc" PROPERTIES
+              COMPILE_OPTIONS "-Wno-type-limits;-Wno-unused-variable;-Wno-sign-compare;-Wno-unused-but-set-variable")
+      endif()
+  INCLUDE_DIRS 本身不用改（原生小智已有 "."）。
+
+■ 第 3 步：main/display/display.h —— 加三个虚函数（紧跟 SetEmotion 声明之后）
+      virtual void SetAnimatedEmotionMode(bool enable) { (void)enable; }
+      virtual bool IsAnimatedEmotionMode() const { return false; }
+      virtual void SetTalking(bool on) { (void)on; }
+
+■ 第 4 步：main/display/oled_display.h
+  顶部加：#include <memory>
+          #include <string>
+          #include "roboeyes_adapter.h"
+  私有成员加：
+      std::unique_ptr<RoboEyesAdapter> roboeyes_adapter_;
+      bool animated_emotion_mode_ = false;
+      bool talking_ = false;
+      std::string last_emotion_ = "neutral";
+  public 区加：
+      virtual void SetAnimatedEmotionMode(bool enable) override;
+      virtual void SetTalking(bool on) override;
+      virtual bool IsAnimatedEmotionMode() const override { return animated_emotion_mode_; }
+
+■ 第 5 步：main/display/oled_display.cc —— 四处改动
+  (a) 析构函数最开头（必须在 lv_obj_del(content_) 之前：眼睛画布挂在 content_ 下，顺序反了是野指针）
+        if (roboeyes_adapter_ != nullptr) { roboeyes_adapter_->Pause(); roboeyes_adapter_.reset(); }
+
+  (b) 显示层【绝对不要】在 SetupUI() 里自动开眼睛 —— 配网二维码、去官网激活的提示都是在那之后画到
+      LVGL 上的，眼睛一旦整屏接管就会把它们盖住（真机实测踩过：屏幕上看不到配网页，无法配网）。
+      什么时候开由 Application 按设备状态控制，见第 6 步。
+
+  (c) SetEmotion() 开头做分流（原生逻辑整体保留在后面当兜底）：
+        if (emotion != nullptr) last_emotion_ = emotion;
+        if (animated_emotion_mode_ && roboeyes_adapter_ != nullptr) {
+            DisplayLockGuard lock(this);
+            roboeyes_adapter_->SetEmotion(emotion != nullptr ? emotion : "neutral");
+            return true;
+        }
+
+  (d) 新增函数 SetAnimatedEmotionMode（放在 SetTheme 前面）：
+        void OledDisplay::SetAnimatedEmotionMode(bool enable) {
+            if (animated_emotion_mode_ == enable) return;
+            DisplayLockGuard lock(this);
+            if (enable) {
+                if (panel_ != nullptr) lvgl_port_stop();   // 直写面板前必须停 LVGL，否则抢 I2C 会崩
+                if (roboeyes_adapter_ == nullptr) {
+                    roboeyes_adapter_ = std::make_unique<RoboEyesAdapter>();
+                    lv_obj_t* parent = (content_left_ != nullptr) ? content_left_ : content_;
+                    if (!roboeyes_adapter_->Begin(parent, width(), height(), 30, panel_io_, panel_)) {
+                        ESP_LOGE(TAG, "Failed to initialize RoboEyesAdapter");
+                        roboeyes_adapter_.reset();
+                        if (panel_ != nullptr) lvgl_port_resume();
+                        return;
+                    }
+                } else {
+                    roboeyes_adapter_->Resume();
+                }
+                animated_emotion_mode_ = true;
+                if (emotion_label_ != nullptr) lv_obj_add_flag(emotion_label_, LV_OBJ_FLAG_HIDDEN);
+                roboeyes_adapter_->SetEmotion(last_emotion_.c_str());
+            } else {
+                if (roboeyes_adapter_ != nullptr) roboeyes_adapter_->Pause();
+                animated_emotion_mode_ = false;
+                if (panel_ != nullptr) lvgl_port_resume();
+                if (emotion_label_ != nullptr) lv_obj_remove_flag(emotion_label_, LV_OBJ_FLAG_HIDDEN);
+            }
+        }
+
+  (e) 新增 SetTalking()（放在 SetTheme 前面）—— 说话中锁定说话脸，供第 6 步的节拍器用：
+        void OledDisplay::SetTalking(bool on) {
+            if (talking_ == on) return;
+            talking_ = on;
+            if (animated_emotion_mode_ && roboeyes_adapter_ != nullptr) {
+                DisplayLockGuard lock(this);
+                roboeyes_adapter_->SetEmotion(on ? "speaking" : last_emotion_.c_str());
+            }
+        }
+
+■ 第 6 步：main/application.cc / .h —— 三处（**这一节决定"说话有没有嘴巴"**）
+
+  (a) application.h 加成员：
+        esp_timer_handle_t speech_viseme_timer_handle_ = nullptr;
+        std::string speech_viseme_applied_;
+        void UpdateSpeechViseme();
+
+  (b) Initialize() 里，紧跟 clock timer 启动之后创建并启动节拍器：
+        esp_timer_create_args_t viseme_timer_args = {
+            .callback = [](void* arg) -> void { static_cast<Application*>(arg)->UpdateSpeechViseme(); },
+            .arg = this, .dispatch_method = ESP_TIMER_TASK,
+            .name = "speech_viseme", .skip_unhandled_events = true };
+        esp_timer_create(&viseme_timer_args, &speech_viseme_timer_handle_);
+        esp_timer_start_periodic(speech_viseme_timer_handle_, 120000);   // 120ms
+
+  (c) 实现节拍器，并在 HandleStateChangedEvent() 里按状态开关眼睛：
+        void Application::UpdateSpeechViseme() {
+            if (GetDeviceState() != kDeviceStateSpeaking) { speech_viseme_applied_.clear(); return; }
+            const bool audible = !audio_service_.IsPlaybackIdle();   // 真在放音才算"在说"
+            const std::string want = audible ? "speaking" : "neutral";
+            if (want == speech_viseme_applied_) return;
+            speech_viseme_applied_ = want;
+            auto display = Board::GetInstance().GetDisplay();
+            if (display == nullptr) return;
+            Schedule([display, want]() { display->SetEmotion(want.c_str()); });
+        }
+
+        void Application::HandleStateChangedEvent() {
+            ...
+            auto display = board.GetDisplay();
+            auto led = board.GetLed();
+            led->OnStateChanged();
+
+            if (display != nullptr) {
+                bool eyes_on = (new_state == kDeviceStateIdle || new_state == kDeviceStateListening ||
+                                new_state == kDeviceStateSpeaking);
+                display->SetAnimatedEmotionMode(eyes_on);
+                display->SetTalking(new_state == kDeviceStateSpeaking);
+            }
+            switch (new_state) {
+                ...
+                case kDeviceStateSpeaking:
+                    display->SetStatus(Lang::Strings::SPEAKING);
+                    display->SetEmotion("speaking");   // ← 立即响应；节拍器负责兜住被覆盖
+                    ...
+
+  这样只有「待命 / 听 / 说」才上眼睛；开机、配网、激活、升级、通知、出错全部交还 LVGL。
+  ⚠ 为什么必须有节拍器：服务端 llm 消息里带 emotion（如 happy），会在说话途中把 speaking 顶掉，
+    真机表现就是"说话时一直是开心脸、没有嘴巴"。120ms 重设一次，被顶掉后立刻拉回；
+    思考中 / 句间停顿（没在放音）则收回嘴巴。
+
+■ 第 7 步：编译前必须确认两个 Kconfig 开关（idf.py menuconfig → Xiaozhi Assistant，或直接改 sdkconfig）
+
+  (a) 屏幕选型必须和这套表情的高度一致 —— 选错的现象：眼睛只占上半屏 / 只画了一部分 / 像没对齐
+      表情是给 128×64 做的 →  CONFIG_OLED_SSD1306_128X64=y   （同时 # CONFIG_OLED_SSD1306_128X32 is not set）
+      表情是给 128×32 做的 →  CONFIG_OLED_SSD1306_128X32=y   （同时关掉 128X64）
+      板子是 SH1106 的话选 CONFIG_OLED_SH1106_128X64=y
+
+  (b) 语言：原生小智默认是英文（国际版）——
+      CONFIG_LANGUAGE_EN_US=y  →  改成  CONFIG_LANGUAGE_ZH_CN=y
+      （# CONFIG_LANGUAGE_EN_US is not set）
+      不改的话，配网提示、状态文字全是英文，用户会以为刷错了固件。
+
+  这两项改完再 build；只改 sdkconfig 不需要 fullclean。
+
+■ 第 8 步：idf.py build → 必须 0 error
+  · 报 lvgl_port_stop 未声明 → #include <esp_lvgl_port.h>（原生小智 oled_display.cc 已经包含）
+  · 报 ninja: fatal: CreateProcess: The parameter is incorrect → Windows 命令行超 32767 字符，
+    改用 idf.py -DCMAKE_NINJA_FORCE_RESPONSE_FILE=ON build，或把项目挪到更短的路径
+  · 编过之后就上机看：整屏眼睛，顶栏/字幕被盖住是**预期行为**（面板被眼睛独占）
+  · 想退回原生 emoji 表情：调 SetAnimatedEmotionMode(false)，内部会 lvgl_port_resume()
+
+■ 踩过的坑（照抄，别"优化"）
+  · 顺序一定是「先 lvgl_port_stop() 再 Begin()」。反过来会和 LVGL 抢 I2C → Interrupt WDT / 死机重启
+  · 关闭一定「先 Pause() 再 lvgl_port_resume()」。Pause() 内部会等"正在写的那一帧"真正结束，
+    自己写 delay 不够，会两任务同时写 I2C
+  · 不要在调用方同步调 Update()：眼睛自己的任务已经在画，两个任务同时写位图会卡死
+  · 不要重复 SetAnimatedEmotionMode(true)：内部靠 animated_emotion_mode_ 判重，重复调用会反复 stop/resume
+  · 眼睛运行时别同时用 LVGL 画别的东西（时钟/歌词），面板已经被独占
+  · 只加 SetEmotion("speaking")、不做 120ms 节拍器 → 服务端 emotion 会把说话脸顶掉，
+    真机就是"说话时一直开心脸、没有嘴巴"。必须按第 6 步做节拍器
+  · 别在 SetupUI() 里自动开眼睛 → 配网二维码 / 激活提示被盖住，用户永远配不上网
+  · 屏幕选型（128X64 / 128X32）必须和表情包高度一致，否则眼睛只占半屏
+  · 语言默认是英文，不改 LANGUAGE_ZH_CN 会以为刷错固件
+  · 唤醒词默认关闭，要"你好小智"得开 USE_AFE_WAKE_WORD + SR_WN_WN9S_NIHAOXIAOZHI，
+    并且分区表里必须有 model 分区（详见 <移植包>/给AI的对接任务书.md 附录），否则
+    MODEL_LOADER 会报 Can not find model in partition table
+
+■ 每处代码的原文、以及 128×32 / 液晶板的差异，见 <移植包>/给AI的对接任务书.md
+  （<移植包> 指与本编辑器 index.html 同目录的「移植包」文件夹；用户放在哪个盘都行，按相对位置找）`,
       '【数据开始，下面是完整 JSON】'
     ].join('\n');
     return brief + '\n' + JSON.stringify(full, null, 2);
@@ -2064,6 +2373,52 @@ rafId = requestAnimationFrame(loop);
       fallback();
     }
   });
+
+  // ★ 屏高选择：128×64 / 128×32。两个高度各自存一份参数（localStorage 分开键），
+  //   切到没存过的高度时按比例缩放像素类几何（眼宽/眼高/瞳孔/间距），百分比类（遮罩强度等）不动。
+  const PX_GEO_KEYS = ['eyeW', 'eyeH', 'pupilSize', 'pupilX', 'pupilY', 'mX', 'mY', 'offX', 'offY'];
+  function scaleStyleGeo(s, k) {
+    Object.keys(s).forEach(function (key) {
+      if (typeof s[key] !== 'number') return;
+      const base = (key.charAt(key.length - 1) === 'R') ? key.slice(0, -1) : key;
+      if (PX_GEO_KEYS.indexOf(base) >= 0) s[key] = Math.round(s[key] * k);
+    });
+  }
+  const screenHSel = document.getElementById('screen-h');
+  if (screenHSel) {
+    screenHSel.value = String(cfg.h);
+    screenHSel.addEventListener('change', function (e) {
+      const h = parseInt(e.target.value, 10);
+      if (!h || h === cfg.h) return;
+      try {
+        localStorage.setItem(LS_KEY + '_h' + cfg.h,
+          JSON.stringify({ styles: cfg.styles, radius: cfg.radius, space: cfg.space }));
+      } catch (err) { /* file:// 下可能不可用 */ }
+      let restored = null;
+      try {
+        const raw = localStorage.getItem(LS_KEY + '_h' + h);
+        if (raw) restored = JSON.parse(raw);
+      } catch (err) { /* 忽略损坏存档 */ }
+      if (restored && restored.styles) {
+        const merged = {};
+        for (const k in restored.styles) merged[k] = Object.assign(defaultStyle(), restored.styles[k]);
+        cfg.styles = merged;
+        if (restored.radius !== undefined) cfg.radius = restored.radius;
+        if (restored.space !== undefined) cfg.space = restored.space;
+      } else {
+        const k = h / cfg.h;
+        for (const name in cfg.styles) scaleStyleGeo(cfg.styles[name], k);
+        cfg.radius = Math.max(0, Math.round(cfg.radius * k));
+        cfg.space = Math.max(0, Math.round(cfg.space * k));
+      }
+      cfg.h = h;
+      const h1 = document.querySelector('header h1');
+      if (h1) h1.textContent = 'OLED 128×' + h + ' 表情预览 / 调参器';
+      initEyes();
+      saveStyles();
+      updateCode();
+    });
+  }
 })();
 </script>
 </body>

@@ -364,7 +364,12 @@ def transpile(src: str):
 
 PRELUDE = """// ===== 自动生成，请勿手改 =====
 // 来源: main/third_party/roboeyes/src/FluxGarage_RoboEyes.h (FluxGarage RoboEyes v1.1.1)
-// 生成: tools/oled_preview/build_preview.py
+// 生成: build_preview.py
+//
+// 许可：本文件是 FluxGarage RoboEyes v1.1.1（(C) 2024-2025 Dennis Hoelscher，
+//       GPL-3.0-or-later，www.fluxgarage.com）的机械转译，属于衍生作品，
+//       随原库一并以 GPL-3.0-or-later 发布，详见 LICENSE / THIRD-PARTY.md。
+//       改动说明见 FluxGarage_RoboEyes.h 顶部的「修改声明」。
 //
 // 整体包在 IIFE 里：原库的函数名（initEyes/update/drawEyes/setMood…）都是全局的，
 // 直接暴露会和页面脚本撞名（initEyes 撞过一次 → 无限递归），只在末尾导出 RoboEyesPort。
