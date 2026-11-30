@@ -505,8 +505,10 @@
       <p class="hint" style="margin-top:8px;">
         <b>路径不用管它在哪</b>：「移植包」就是这个 <code>index.html</code> 旁边的文件夹，整个包解压到 C 盘 / D 盘 / 桌面 / U 盘都行。
         下面所有 <code>main/...</code> 路径都是相对<strong>你的固件项目根目录</strong>说的，和编辑器放在哪无关。
-        而且提示词里已经写好了<strong>公开仓库的 raw 直链</strong>：你就算只把提示词粘给 AI、本地没有移植包，
-        它也能自己去 <a href="https://github.com/cll543721618/sanjin-emoji-editor" target="_blank" rel="noopener">GitHub 仓库</a> 把那 6 个文件拉下来。
+        而且提示词里已经写好了<strong>三条下载线路</strong>（国内优先 jsDelivr，其次 GitHub 官方，再次 ghproxy 代理）：
+        你就算只把提示词粘给 AI、本地没有移植包，它也能自己去
+        <a href="https://github.com/cll543721618/sanjin-emoji-editor" target="_blank" rel="noopener">GitHub 仓库</a> 把那 6 个文件拉下来；
+        三条都不通时它会让你把 <code>src</code> / <code>third_party</code> 两个文件夹拖进对话。
       </p>
 
       <p class="hint" style="margin-top:8px;">
@@ -2067,17 +2069,20 @@ rafId = requestAnimationFrame(loop);
       '· 「移植包」= 与本表情编辑器 index.html 同目录的那个文件夹。用户可能把它解压到 C 盘 / D 盘 / 桌面 /',
       '  U 盘任意位置，所以：需要它时先按「index.html 旁边」这个相对位置去找，找不到就问我它在哪，不要猜路径。',
       '',
-      '· 【本地拿不到移植包时，直接从作者的公开仓库拉】（仓库：https://github.com/cll543721618/sanjin-emoji-editor）',
-      '  下面 6 个文件就是移植包的全部内容（URL 里的 %E7%A7%BB%E6%A4%8D%E5%8C%85 就是中文目录名「移植包」）：',
-      '    https://raw.githubusercontent.com/cll543721618/sanjin-emoji-editor/master/%E7%A7%BB%E6%A4%8D%E5%8C%85/src/roboeyes_adapter.h',
-      '    https://raw.githubusercontent.com/cll543721618/sanjin-emoji-editor/master/%E7%A7%BB%E6%A4%8D%E5%8C%85/src/roboeyes_adapter.cc',
-      '    https://raw.githubusercontent.com/cll543721618/sanjin-emoji-editor/master/%E7%A7%BB%E6%A4%8D%E5%8C%85/third_party/roboeyes/src/FluxGarage_RoboEyes.h',
-      '    https://raw.githubusercontent.com/cll543721618/sanjin-emoji-editor/master/%E7%A7%BB%E6%A4%8D%E5%8C%85/third_party/roboeyes/LICENSE.txt',
-      '    https://raw.githubusercontent.com/cll543721618/sanjin-emoji-editor/master/%E7%A7%BB%E6%A4%8D%E5%8C%85/third_party/roboeyes/CMakeLists.txt',
-      '    https://raw.githubusercontent.com/cll543721618/sanjin-emoji-editor/master/%E7%A7%BB%E6%A4%8D%E5%8C%85/third_party/roboeyes/library.properties',
-      '  完整对接说明（强烈建议先读）：',
-      '    https://raw.githubusercontent.com/cll543721618/sanjin-emoji-editor/master/%E7%A7%BB%E6%A4%8D%E5%8C%85/%E7%BB%99AI%E7%9A%84%E5%AF%B9%E6%8E%A5%E4%BB%BB%E5%8A%A1%E4%B9%A6.md',
-      '  如果连网络也拉不到（被墙 / 无网），才走方案 B：回我一句',
+      '· 【本地拿不到移植包时，按顺序尝试下面三条下载线路】（仓库：https://github.com/cll543721618/sanjin-emoji-editor）',
+      '  为便于书写，下面用 PATH 代表相对路径；URL 里中文目录「移植包」要写成 %E7%A7%BB%E6%A4%8D%E5%8C%85。',
+      '  ① 国内优先（jsDelivr CDN，实测最稳）：https://cdn.jsdelivr.net/gh/cll543721618/sanjin-emoji-editor@master/PATH',
+      '  ② GitHub 官方（国内部分宽带不稳）：https://raw.githubusercontent.com/cll543721618/sanjin-emoji-editor/master/PATH',
+      '  ③ 前面都不行再用代理：https://ghproxy.net/https://raw.githubusercontent.com/cll543721618/sanjin-emoji-editor/master/PATH',
+      '  需要下载的 6 个文件（把 PATH 换成下面这些；中文目录按上面的 %E7%A7%BB%E6%A4%8D%E5%8C%85 编码）：',
+      '    移植包/src/roboeyes_adapter.h',
+      '    移植包/src/roboeyes_adapter.cc',
+      '    移植包/third_party/roboeyes/src/FluxGarage_RoboEyes.h',
+      '    移植包/third_party/roboeyes/LICENSE.txt',
+      '    移植包/third_party/roboeyes/CMakeLists.txt',
+      '    移植包/third_party/roboeyes/library.properties',
+      '  完整对接说明（建议先读一遍）：移植包/给AI的对接任务书.md',
+      '  三条线路都拿不到（没网 / 全被墙）→ 回我一句：',
       '  「请把移植包里的 src 和 third_party 两个文件夹复制进项目的 main/ 目录（或直接把这两个文件夹拖进对话）」，',
       '  拿到文件后再动手，不要凭记忆重写那 1900 行适配器。',
       '',

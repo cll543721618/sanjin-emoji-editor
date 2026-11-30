@@ -36,6 +36,8 @@
      `移植包/src/roboeyes_adapter.h`、`移植包/src/roboeyes_adapter.cc`、
      `移植包/third_party/roboeyes/src/FluxGarage_RoboEyes.h`、`.../LICENSE.txt`、`.../CMakeLists.txt`、`.../library.properties`
      （raw 直链把路径里的「移植包」按 URL 编码成 `%E7%A7%BB%E6%A4%8D%E5%8C%85` 即可，已实测 200）
+     国内优先用 jsDelivr 镜像：`https://cdn.jsdelivr.net/gh/cll543721618/sanjin-emoji-editor@master/移植包/...`（实测 200）
+     官方 `raw.githubusercontent.com` 在国内部分宽带不稳，再不行用 `https://ghproxy.net/` 前缀代理。
   2. 拉不到（被墙/无网）再让人把 `移植包/src` 和 `移植包/third_party` 复制进项目的 `main/` 下。
 - 不要凭记忆重写 `roboeyes_adapter.cc`（1900 行），一定用移植包里那份。
 
