@@ -31,8 +31,12 @@
 
 **关于路径（先读这条）**- 本文里所有 `main/...` 路径，都以**你的固件项目根目录**（含 `main/` 的那一层）为基准，
   和本移植包解压到 C 盘 / D 盘 / 桌面都无关，**不存在任何写死的绝对路径**。
-- 「移植包」= 与本编辑器 `index.html` 同目录的那个文件夹。AI 拿不到它时，先让人把
-  `移植包/src` 和 `移植包/third_party` 复制进项目的 `main/` 下，再开始。
+- 「移植包」= 与本编辑器 `index.html` 同目录的那个文件夹。AI 拿不到它时：
+  1. **优先从作者的公开仓库拉**（仓库：<https://github.com/cll543721618/sanjin-emoji-editor>）：
+     `移植包/src/roboeyes_adapter.h`、`移植包/src/roboeyes_adapter.cc`、
+     `移植包/third_party/roboeyes/src/FluxGarage_RoboEyes.h`、`.../LICENSE.txt`、`.../CMakeLists.txt`、`.../library.properties`
+     （raw 直链把路径里的「移植包」按 URL 编码成 `%E7%A7%BB%E6%A4%8D%E5%8C%85` 即可，已实测 200）
+  2. 拉不到（被墙/无网）再让人把 `移植包/src` 和 `移植包/third_party` 复制进项目的 `main/` 下。
 - 不要凭记忆重写 `roboeyes_adapter.cc`（1900 行），一定用移植包里那份。
 
 ---
