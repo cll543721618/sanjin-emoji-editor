@@ -36,9 +36,13 @@
      `移植包/src/roboeyes_adapter.h`、`移植包/src/roboeyes_adapter.cc`、
      `移植包/third_party/roboeyes/src/FluxGarage_RoboEyes.h`、`.../LICENSE.txt`、`.../CMakeLists.txt`、`.../library.properties`
      （raw 直链把路径里的「移植包」按 URL 编码成 `%E7%A7%BB%E6%A4%8D%E5%8C%85` 即可）
-     大陆可达性顺序（经验值，不是保证）：`cdn.jsdelivr.net` 通常最好 → `raw.githubusercontent.com` 家宽常不通 →
-     `https://ghproxy.net/` 前缀代理（第三方，随时可能失效）。
-     **最稳的是不联网**：作者提供的离线 zip 解压后本地使用，或由用户把 `src` / `third_party` 直接拖进对话。
+     下载线路（按顺序尝试，均为实测可访问）：
+     1. **Gitee 镜像（国内首选，无需加速器）**：`https://gitee.com/a-sword-strikes/sanjin-emoji-editor/raw/master/移植包/...`
+        （会 302 到 `raw.giteeusercontent.com` 签名地址，注意跟随重定向）
+     2. jsDelivr：`https://cdn.jsdelivr.net/gh/cll543721618/sanjin-emoji-editor@master/移植包/...`
+     3. GitHub 官方：`https://raw.githubusercontent.com/cll543721618/sanjin-emoji-editor/master/移植包/...`
+     4. 代理：`https://ghproxy.net/https://raw.githubusercontent.com/...`
+     **最稳的仍是不联网**：作者提供的离线 zip 解压后本地使用，或由用户把 `src` / `third_party` 直接拖进对话。
   2. 拉不到（被墙/无网）再让人把 `移植包/src` 和 `移植包/third_party` 复制进项目的 `main/` 下。
 - 不要凭记忆重写 `roboeyes_adapter.cc`（1900 行），一定用移植包里那份。
 

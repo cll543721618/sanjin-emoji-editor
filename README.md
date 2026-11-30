@@ -1,5 +1,9 @@
 # OLED 表情预览 / 调参器
 
+> 🌐 **国内访问（推荐）**：**https://gitee.com/a-sword-strikes/sanjin-emoji-editor**（大陆直连，无需加速器）
+> GitHub 主仓：https://github.com/cll543721618/sanjin-emoji-editor ｜ 在线版：https://cll543721618.github.io/sanjin-emoji-editor/
+> 最稳的用法仍是**下载 zip 解压双击 `index.html`**（离线可用，不依赖任何网络）。
+
 > **这是一个独立小工具**：已经从固件仓库里抽出来，不依赖任何工程 —— 双击 `打开编辑器.bat`（或 `index.html`）就能用。
 > 做好表情后点「🤖 复制给 AI 用」，得到的是一份**完整任务书**（目的 + 要改的文件 + 板型定位 + 验收标准 + 现成 C++），
 > 粉丝只要把开头那行项目路径填上、整段粘给 AI 即可，不用自己组织语言。
